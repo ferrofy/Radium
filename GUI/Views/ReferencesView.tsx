@@ -4,6 +4,7 @@ import {
   FileText,
   FolderOpen,
   Link2,
+  Loader2,
   Play,
   Sparkles,
   Trash2,
@@ -69,9 +70,11 @@ export function ReferencesView({
   account,
   defaultLauncher,
   references,
+  activeJobs,
   onRefreshReferences,
   onRefreshAccount,
-  onOpenAntigravity,
+  onStartAnalyzeJob,
+  onOpenJobOverlay,
   onOpenChatGPT,
 }: AccountViewProps) {
   const toast = useToast();
@@ -98,9 +101,21 @@ export function ReferencesView({
   const [deleting, setDeleting] = useState<ReferenceItem | null>(null);
   const [delBusy, setDelBusy] = useState(false);
 
+  const getActiveAnalyzeJob = (refId: string) =>
+    activeJobs.find(
+      (j) =>
+        j.kind === 'analyze' &&
+        j.targetId === refId &&
+        (j.status === 'queued' || j.status === 'running')
+    );
+
   const activeViewingRef = viewingRef
     ? (references.find((ref) => ref.id === viewingRef.reference.id) ?? viewingRef.reference)
     : null;
+  const activeViewingJob = activeViewingRef
+    ? getActiveAnalyzeJob(activeViewingRef.id)
+    : undefined;
+  const activePreviewJob = preview ? getActiveAnalyzeJob(preview.id) : undefined;
 
   const refresh = async () => {
     await Promise.all([onRefreshReferences(), onRefreshAccount()]);
@@ -206,22 +221,44 @@ export function ReferencesView({
     }
   };
 
+  const startAnalyzeJob = async (refId: string) => {
+    try {
+      await onStartAnalyzeJob(refId);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+
+  const handleAnalyzeClick = (item: ReferenceItem) => {
+    const existingJob = getActiveAnalyzeJob(item.id);
+    if (existingJob) {
+      onOpenJobOverlay(existingJob.id);
+      return;
+    }
+    if (defaultLauncher === 'antigravity') {
+      void startAnalyzeJob(item.id);
+      return;
+    }
+    setAnalyzingTarget(item);
+  };
+
   const handleAnalyzeReference = async (agent: AgentProvider) => {
     if (!analyzingTarget) return;
     const target = analyzingTarget;
     setAnalyzing(true);
     try {
-      const { prompt } = await radiumApi.buildReferenceAnalysisPrompt(
-        account.id,
-        target.id
-      );
-      setAnalyzingTarget(null);
       if (agent === 'chatgpt') {
+        const { prompt } = await radiumApi.buildReferenceAnalysisPrompt(
+          account.id,
+          target.id
+        );
+        setAnalyzingTarget(null);
         await onOpenChatGPT(prompt);
+        await refresh();
       } else {
-        await onOpenAntigravity(prompt);
+        setAnalyzingTarget(null);
+        await onStartAnalyzeJob(target.id);
       }
-      await refresh();
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -306,6 +343,7 @@ export function ReferencesView({
           <div className="rf-grid stagger-grid">
             {references.map((item) => {
               const linkVisual = item.kind === 'url' ? getLinkVisual(item.sourceUrl) : null;
+              const activeJob = getActiveAnalyzeJob(item.id);
               return (
                 <article key={item.id} className="rf-card lift-card">
                   <button
@@ -349,9 +387,23 @@ export function ReferencesView({
                     )}
 
                     <span
-                      className={`rf-status-badge ${item.analysisStatus === 'analyzed' ? 'is-analyzed' : ''}`}
+                      className={`rf-status-badge ${activeJob ? 'is-analyzing' : item.analysisStatus === 'analyzed' ? 'is-analyzed' : ''}`}
+                      style={
+                        activeJob
+                          ? { color: 'var(--info)', borderColor: 'rgba(34, 211, 238, 0.4)' }
+                          : undefined
+                      }
                     >
-                      {item.analysisStatus === 'analyzed' ? '✅ Analyzed' : '⏳ Pending'}
+                      {activeJob ? (
+                        <>
+                          <Loader2 size={11} className="spin" aria-hidden="true" />
+                          Analyzing…
+                        </>
+                      ) : item.analysisStatus === 'analyzed' ? (
+                        '✅ Analyzed'
+                      ) : (
+                        '⏳ Pending'
+                      )}
                     </span>
 
                     <span className="rf-kind-badge">
@@ -386,10 +438,19 @@ export function ReferencesView({
                         <button
                           type="button"
                           className="rd-btn rd-btn-sm rd-btn-primary"
-                          onClick={() => setAnalyzingTarget(item)}
+                          onClick={() => handleAnalyzeClick(item)}
                         >
-                          <Sparkles size={12} aria-hidden="true" />
-                          Analyze
+                          {activeJob ? (
+                            <>
+                              <Loader2 size={12} className="spin" aria-hidden="true" />
+                              Analyzing…
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles size={12} aria-hidden="true" />
+                              Analyze
+                            </>
+                          )}
                         </button>
                       </div>
                       <div className="rf-actions-right">
@@ -511,10 +572,19 @@ export function ReferencesView({
                   <button
                     type="button"
                     className="rd-btn rd-btn-primary"
-                    onClick={() => setAnalyzingTarget(activeViewingRef)}
+                    onClick={() => handleAnalyzeClick(activeViewingRef)}
                   >
-                    <Sparkles size={13} aria-hidden="true" />
-                    Analyze
+                    {activeViewingJob ? (
+                      <>
+                        <Loader2 size={13} className="spin" aria-hidden="true" />
+                        Analyzing…
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles size={13} aria-hidden="true" />
+                        Analyze
+                      </>
+                    )}
                   </button>
                 )}
               </>
@@ -584,11 +654,20 @@ export function ReferencesView({
                   onClick={() => {
                     const target = preview;
                     setPreview(null);
-                    setAnalyzingTarget(target);
+                    handleAnalyzeClick(target);
                   }}
                 >
-                  <Sparkles size={14} aria-hidden="true" />
-                  Analyze
+                  {activePreviewJob ? (
+                    <>
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
+                      Analyzing…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={14} aria-hidden="true" />
+                      Analyze
+                    </>
+                  )}
                 </button>
               </>
             )

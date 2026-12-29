@@ -1,5 +1,6 @@
 import type {
   Account,
+  AgentJob,
   AgentProvider,
   AppSettings,
   BootstrapState,
@@ -335,6 +336,23 @@ export const radiumApi = {
       focusScriptId,
       ...(options ?? {}),
     }),
+
+  startAnalyzeJob: (accountId: string, refId: string): Promise<AgentJob> =>
+    callApi<AgentJob>('startAnalyzeJob', { accountId, refId }),
+  startCreateVideoJob: (
+    accountId: string,
+    options?: LaunchOptions
+  ): Promise<AgentJob> =>
+    callApi<AgentJob>('startCreateVideoJob', {
+      accountId,
+      ...(options ?? {}),
+    }),
+  getAgentJob: (jobId: string): Promise<AgentJob> =>
+    callApi<AgentJob>('getAgentJob', { jobId }),
+  listAgentJobs: (accountId?: string): Promise<AgentJob[]> =>
+    callApi<AgentJob[]>('listAgentJobs', accountId ? { accountId } : {}),
+  cancelAgentJob: (jobId: string): Promise<AgentJob> =>
+    callApi<AgentJob>('cancelAgentJob', { jobId }),
 
   scanOutputs: (accountId: string): Promise<OutputVideo[]> =>
     callApi<OutputVideo[]>('scanOutputs', { accountId }),

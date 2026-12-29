@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AgentJobOverlay } from './Common/AgentJobOverlay';
 import { getErrorMessage, radiumApi } from './Common/api';
 import { APP_VERSION, DEFAULT_AVATARS } from './Common/constants';
 import { Logo } from './Common/Logo';
 import { ToastProvider, useToast } from './Common/Toast';
 import type {
   Account,
+  AgentJob,
+  AgentJobStatus,
   AgentProvider,
   InstructionItem,
   LaunchOptions,
@@ -65,9 +68,23 @@ function runWithViewTransition(update: () => void) {
   }
 }
 
+function isJobActive(status: AgentJobStatus): boolean {
+  return status === 'queued' || status === 'running';
+}
+
+function upsertJob(list: AgentJob[], next: AgentJob): AgentJob[] {
+  const index = list.findIndex((item) => item.id === next.id);
+  if (index === -1) return [next, ...list];
+  const copy = [...list];
+  copy[index] = next;
+  return copy;
+}
+
 function RadiumShell() {
   const toast = useToast();
   const mainRef = useRef<HTMLElement>(null);
+  const activeAccountIdRef = useRef<string | null>(null);
+  const prevJobStatusRef = useRef<Map<string, AgentJobStatus>>(new Map());
 
   const [loading, setLoading] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -85,6 +102,13 @@ function RadiumShell() {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [references, setReferences] = useState<ReferenceItem[]>([]);
   const [outputs, setOutputs] = useState<OutputVideo[]>([]);
+  const [agentJobs, setAgentJobs] = useState<AgentJob[]>([]);
+  const [overlayJobId, setOverlayJobId] = useState<string | null>(null);
+  const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
+
+  useEffect(() => {
+    activeAccountIdRef.current = activeAccount?.id ?? null;
+  }, [activeAccount?.id]);
 
   useEffect(() => {
     const accent = activeAccount?.accent ?? (theme === 'dark' ? '#4af6a8' : '#0f9d63');
@@ -137,19 +161,34 @@ function RadiumShell() {
   }, [bootstrap]);
 
   const loadAccountData = useCallback(async (accountId: string) => {
-    const [nextScripts, nextInstructions, nextSkills, nextRefs, nextOutputs] =
-      await Promise.all([
-        radiumApi.listScripts(accountId),
-        radiumApi.listInstructions(accountId),
-        radiumApi.listSkills(accountId),
-        radiumApi.listReferences(accountId),
-        radiumApi.scanOutputs(accountId),
-      ]);
+    const [
+      nextScripts,
+      nextInstructions,
+      nextSkills,
+      nextRefs,
+      nextOutputs,
+      existingJobs,
+    ] = await Promise.all([
+      radiumApi.listScripts(accountId),
+      radiumApi.listInstructions(accountId),
+      radiumApi.listSkills(accountId),
+      radiumApi.listReferences(accountId),
+      radiumApi.scanOutputs(accountId),
+      radiumApi.listAgentJobs(accountId).catch(() => [] as AgentJob[]),
+    ]);
     setScripts(nextScripts);
     setInstructions(nextInstructions);
     setSkills(nextSkills);
     setReferences(nextRefs);
     setOutputs(nextOutputs);
+    const activeExisting = existingJobs.filter((job) => isJobActive(job.status));
+    prevJobStatusRef.current.clear();
+    for (const job of existingJobs) {
+      prevJobStatusRef.current.set(job.id, job.status);
+    }
+    setAgentJobs(activeExisting);
+    setOverlayJobId(null);
+    setCancellingJobId(null);
   }, []);
 
   const refreshAccount = useCallback(async () => {
@@ -219,6 +258,8 @@ function RadiumShell() {
   );
 
   const handleLogout = useCallback(() => {
+    activeAccountIdRef.current = null;
+    prevJobStatusRef.current.clear();
     runWithViewTransition(() => {
       setActiveAccount(null);
       setScripts([]);
@@ -226,6 +267,9 @@ function RadiumShell() {
       setSkills([]);
       setReferences([]);
       setOutputs([]);
+      setAgentJobs([]);
+      setOverlayJobId(null);
+      setCancellingJobId(null);
       setActiveView('scripts');
     });
     void refreshAccount();
@@ -244,11 +288,16 @@ function RadiumShell() {
     setAccounts((prev) => prev.filter((a) => a.id !== deletedId));
     setActiveAccount((prev) => {
       if (prev?.id !== deletedId) return prev;
+      activeAccountIdRef.current = null;
+      prevJobStatusRef.current.clear();
       setScripts([]);
       setInstructions([]);
       setSkills([]);
       setReferences([]);
       setOutputs([]);
+      setAgentJobs([]);
+      setOverlayJobId(null);
+      setCancellingJobId(null);
       setActiveView('scripts');
       return null;
     });
@@ -313,6 +362,203 @@ function RadiumShell() {
     },
     [activeAccount?.id, toast]
   );
+
+  const handleJobCompleted = useCallback(
+    async (job: AgentJob) => {
+      if (activeAccountIdRef.current !== job.accountId) return;
+      try {
+        if (job.kind === 'analyze') {
+          const nextRefs = await radiumApi.listReferences(job.accountId);
+          if (activeAccountIdRef.current === job.accountId) {
+            setReferences(nextRefs);
+          }
+          await refreshAccount();
+          toast.success(job.title ? `Analyzed ${job.title}` : 'Analysis complete');
+        } else {
+          const [nextScripts, nextOutputs] = await Promise.all([
+            radiumApi.listScripts(job.accountId),
+            radiumApi.scanOutputs(job.accountId),
+          ]);
+          if (activeAccountIdRef.current === job.accountId) {
+            setScripts(nextScripts);
+            setOutputs(nextOutputs);
+          }
+          await refreshAccount();
+          toast.success(
+            job.resultCount > 0
+              ? `${job.resultCount} ${job.resultCount === 1 ? 'video' : 'videos'} ready`
+              : 'Video ready'
+          );
+        }
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+      }
+    },
+    [refreshAccount, toast]
+  );
+
+  const handleStartAnalyzeJob = useCallback(
+    async (refId: string): Promise<AgentJob | null> => {
+      if (!activeAccount) return null;
+      const accountId = activeAccount.id;
+      try {
+        const job = await radiumApi.startAnalyzeJob(accountId, refId);
+        if (activeAccountIdRef.current !== accountId) return job;
+        prevJobStatusRef.current.set(job.id, job.status);
+        setAgentJobs((prev) => upsertJob(prev, job));
+        setOverlayJobId(job.id);
+        return job;
+      } catch (err) {
+        if (activeAccountIdRef.current === accountId) {
+          toast.error(getErrorMessage(err));
+        }
+        return null;
+      }
+    },
+    [activeAccount, toast]
+  );
+
+  const handleStartCreateVideoJob = useCallback(
+    async (options?: LaunchOptions): Promise<AgentJob | null> => {
+      if (!activeAccount) return null;
+      const accountId = activeAccount.id;
+      try {
+        const job = await radiumApi.startCreateVideoJob(accountId, options);
+        if (activeAccountIdRef.current !== accountId) return job;
+        prevJobStatusRef.current.set(job.id, job.status);
+        setAgentJobs((prev) => upsertJob(prev, job));
+        setOverlayJobId(job.id);
+        return job;
+      } catch (err) {
+        if (activeAccountIdRef.current === accountId) {
+          toast.error(getErrorMessage(err));
+        }
+        return null;
+      }
+    },
+    [activeAccount, toast]
+  );
+
+  const handleOpenJobOverlay = useCallback((jobId: string) => {
+    setOverlayJobId(jobId);
+  }, []);
+
+  const handleHideOverlay = useCallback(() => {
+    setOverlayJobId(null);
+  }, []);
+
+  const handleCloseOverlay = useCallback((jobId: string) => {
+    setOverlayJobId((prev) => (prev === jobId ? null : prev));
+    setAgentJobs((prev) =>
+      prev.filter((job) => job.id !== jobId || isJobActive(job.status))
+    );
+    const target = prevJobStatusRef.current.get(jobId);
+    if (target && !isJobActive(target)) {
+      prevJobStatusRef.current.delete(jobId);
+    }
+  }, []);
+
+  const handleCancelJob = useCallback(
+    async (jobId: string) => {
+      setCancellingJobId(jobId);
+      try {
+        const updated = await radiumApi.cancelAgentJob(jobId);
+        prevJobStatusRef.current.set(updated.id, updated.status);
+        setAgentJobs((prev) => upsertJob(prev, updated));
+        toast.info('Job cancelled');
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+      } finally {
+        setCancellingJobId((prev) => (prev === jobId ? null : prev));
+      }
+    },
+    [toast]
+  );
+
+  const handleViewJobResult = useCallback(
+    (job: AgentJob) => {
+      handleCloseOverlay(job.id);
+      navigate(job.kind === 'analyze' ? 'references' : 'output');
+    },
+    [handleCloseOverlay, navigate]
+  );
+
+  const activeJobs = useMemo(
+    () =>
+      agentJobs.filter(
+        (job) =>
+          job.accountId === activeAccount?.id && isJobActive(job.status)
+      ),
+    [agentJobs, activeAccount?.id]
+  );
+
+  const activeJobKey = activeJobs
+    .map((job) => job.id)
+    .sort()
+    .join(',');
+
+  useEffect(() => {
+    if (!activeAccount?.id || !activeJobKey) return;
+    const ids = activeJobKey.split(',');
+    let cancelled = false;
+    let timeoutId: number | null = null;
+
+    const poll = async () => {
+      const results = await Promise.allSettled(
+        ids.map((id) => radiumApi.getAgentJob(id))
+      );
+      if (cancelled) return;
+
+      const updatedJobs: AgentJob[] = [];
+      for (const result of results) {
+        if (result.status === 'fulfilled' && result.value) {
+          updatedJobs.push(result.value);
+        }
+      }
+
+      if (updatedJobs.length > 0) {
+        setAgentJobs((prev) => {
+          let next = prev;
+          for (const job of updatedJobs) {
+            next = upsertJob(next, job);
+          }
+          return next;
+        });
+
+        for (const job of updatedJobs) {
+          const prevStatus = prevJobStatusRef.current.get(job.id);
+          prevJobStatusRef.current.set(job.id, job.status);
+          if (prevStatus && isJobActive(prevStatus) && !isJobActive(job.status)) {
+            if (job.status === 'completed') {
+              void handleJobCompleted(job);
+            } else if (job.status === 'failed') {
+              toast.error(
+                job.error ||
+                  (job.kind === 'analyze' ? 'Analysis failed' : 'Video failed')
+              );
+            }
+          }
+        }
+      }
+
+      if (!cancelled) {
+        timeoutId = window.setTimeout(() => {
+          void poll();
+        }, 1200);
+      }
+    };
+
+    timeoutId = window.setTimeout(() => {
+      void poll();
+    }, 1200);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+    };
+  }, [activeAccount?.id, activeJobKey, handleJobCompleted, toast]);
 
   useEffect(() => {
     if (!activeAccount) return;
@@ -403,6 +649,10 @@ function RadiumShell() {
     onNavigate: navigate,
     onOpenAntigravity: handleOpenAntigravity,
     onOpenChatGPT: handleOpenChatGPT,
+    activeJobs,
+    onStartAnalyzeJob: handleStartAnalyzeJob,
+    onStartCreateVideoJob: handleStartCreateVideoJob,
+    onOpenJobOverlay: handleOpenJobOverlay,
   };
 
   return (
@@ -434,6 +684,17 @@ function RadiumShell() {
           </div>
         </main>
       </div>
+
+      <AgentJobOverlay
+        jobs={agentJobs.filter((job) => job.accountId === activeAccount.id)}
+        overlayJobId={overlayJobId}
+        cancellingJobId={cancellingJobId}
+        onHideOverlay={handleHideOverlay}
+        onCloseOverlay={handleCloseOverlay}
+        onOpenOverlay={handleOpenJobOverlay}
+        onCancelJob={handleCancelJob}
+        onViewResult={handleViewJobResult}
+      />
     </div>
   );
 }

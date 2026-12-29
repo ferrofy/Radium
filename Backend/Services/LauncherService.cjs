@@ -321,16 +321,21 @@ function pickFolderNative({ title }) {
   return output.trim() || null
 }
 
+function writeLauncherPromptFile(paths, text, fileName = 'latest-prompt.md') {
+  ensureDir(paths.launchersDir)
+  const safeName = path.basename(String(fileName || 'latest-prompt.md'))
+  const promptPath = path.join(paths.launchersDir, safeName)
+  writeTextAtomic(promptPath, String(text || '') + '\n')
+  return promptPath
+}
+
 function createLauncherService({ paths }) {
   function getLaunchers() {
     return detectLaunchers().publicMap
   }
 
   function writePromptFile(text) {
-    ensureDir(paths.launchersDir)
-    const promptPath = path.join(paths.launchersDir, 'latest-prompt.md')
-    writeTextAtomic(promptPath, String(text || '') + '\n')
-    return promptPath
+    return writeLauncherPromptFile(paths, text, 'latest-prompt.md')
   }
 
   async function openAntigravity(account, customPrompt) {
@@ -456,5 +461,6 @@ module.exports = {
   detectLaunchers,
   validateLocalTarget,
   buildAccountPrompt,
+  writeLauncherPromptFile,
   psSingleQuote,
 }

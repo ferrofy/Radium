@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const http = require('node:http')
+const { EventEmitter } = require('node:events')
 const { resolvePaths, sanitizeFolderName } = require('../Backend/Storage/paths.cjs')
 const { createLibraryStore } = require('../Backend/Storage/LibraryStore.cjs')
 const { createAccountStore } = require('../Backend/Storage/AccountStore.cjs')
@@ -22,6 +23,7 @@ const {
   validateLocalTarget,
 } = require('../Backend/Services/LauncherService.cjs')
 const { createRadiumServer } = require('../Backend/Server/server.cjs')
+const { createAgentJobService, buildAgyArgs } = require('../Backend/Services/AgentJobService.cjs')
 
 const SIX_SKILLS = [
   'hyperframes',
@@ -820,6 +822,451 @@ test('loopback HTTP server serves v1.0.0, instructions CRUD, attachments, prompt
     const avatarRes = await httpRequest({ port, reqPath: '/avatars/avatar-01.png' })
     assert.equal(avatarRes.status, 200)
     assert.equal(avatarRes.body, 'PNG_AVATAR')
+  } finally {
+    instance.shutdown()
+    fx.cleanup()
+  }
+})
+
+function createFakeChild(pid = 4242) {
+  const child = new EventEmitter()
+  child.pid = pid
+  child.stdout = new EventEmitter()
+  child.stderr = new EventEmitter()
+  child.killed = false
+  child.kill = () => {
+    child.killed = true
+    return true
+  }
+  return child
+}
+
+const EXACT_JOB_KEYS = [
+  'id',
+  'kind',
+  'accountId',
+  'status',
+  'title',
+  'stage',
+  'progressLog',
+  'targetId',
+  'startedAt',
+  'updatedAt',
+  'finishedAt',
+  'exitCode',
+  'error',
+  'summary',
+  'outputNames',
+  'resultCount',
+].sort()
+
+test('AgentJobService runs agy headless, parses stream-json, caps logs, and detects new outputs', () => {
+  const fx = makeFixture()
+  try {
+    const acc = fx.accountStore.createAccount({ name: 'JobAcc' })
+    fs.writeFileSync(path.join(acc.outputPath, 'existing.mp4'), 'OLD')
+    const spawned = []
+    const completed = []
+    const service = createAgentJobService({
+      paths: fx.paths,
+      detectLaunchersFn: () => ({
+        internal: {
+          agy: 'C:\\Tools\\agy.exe',
+          antigravity: 'C:\\Tools\\Antigravity.exe',
+        },
+      }),
+      spawnFn: (exe, args, opts) => {
+        const child = createFakeChild(1000 + spawned.length)
+        spawned.push({ exe, args, opts, child })
+        return child
+      },
+      onJobComplete: (job) => completed.push(job),
+    })
+
+    const videoJob = service.startCreateVideoJob({
+      accountId: acc.id,
+      title: 'JobAcc Queue',
+      prompt: 'Render the queued videos cleanly.',
+      outputDir: acc.outputPath,
+    })
+
+    assert.deepEqual(Object.keys(videoJob).sort(), EXACT_JOB_KEYS)
+    assert.equal(videoJob.kind, 'create_video')
+    assert.equal(videoJob.status, 'running')
+    assert.equal(videoJob.targetId, null)
+    assert.equal(service.hasActiveJobs(), true)
+    assert.equal(spawned.length, 1)
+    assert.equal(spawned[0].exe, 'C:\\Tools\\agy.exe')
+    assert.equal(spawned[0].exe.toLowerCase().includes('antigravity.exe'), false)
+    assert.equal(spawned[0].opts.windowsHide, true)
+    assert.equal(spawned[0].opts.cwd, fx.paths.rootDir)
+    assert.equal(spawned[0].opts.shell, false)
+    assert.deepEqual(spawned[0].opts.stdio, ['ignore', 'pipe', 'pipe'])
+    assert.equal(spawned[0].args.includes('--output-format'), true)
+    assert.equal(spawned[0].args.includes('stream-json'), true)
+    assert.equal(spawned[0].args.includes('--mode'), true)
+    assert.equal(spawned[0].args.includes('auto'), true)
+    assert.equal(spawned[0].args.includes('--print'), true)
+    assert.equal(spawned[0].args.includes('--dangerously-skip-permissions'), false)
+
+    const promptFile = path.join(fx.paths.launchersDir, `job-${videoJob.id}.md`)
+    assert.equal(fs.existsSync(promptFile), true)
+    assert.equal(fs.readFileSync(promptFile, 'utf8').includes('Render the queued videos cleanly.'), true)
+
+    assert.throws(
+      () =>
+        service.startCreateVideoJob({
+          accountId: acc.id,
+          title: 'Dup Queue',
+          prompt: 'Another prompt',
+          outputDir: acc.outputPath,
+        }),
+      /already active/i,
+    )
+
+    const child = spawned[0].child
+    const hugePayload = JSON.stringify({ event: 'unknown_blob', filler: 'x'.repeat(2500) })
+    child.stdout.emit('data', '{"event":"init","init":{"cwd":"A:\\\\Radium"}}\n')
+    child.stdout.emit('data', '{"event":"step_update","step_update":{"step_type":"user_in')
+    child.stdout.emit('data', 'put","state":"DONE"}}\n')
+    child.stdout.emit(
+      'data',
+      '{"event":"step_update","step_update":{"step_type":"tool_call","tool_name":"run_command","command":"node scripts/render_video.mjs"}}\n',
+    )
+    child.stdout.emit('data', `${hugePayload}\n`)
+    child.stdout.emit(
+      'data',
+      '{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"Rendered "}}\n',
+    )
+    child.stdout.emit(
+      'data',
+      '{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":"clip successfully.\\n"}}\n',
+    )
+    for (let i = 0; i < 80; i += 1) {
+      child.stdout.emit('data', `Step progress line ${i}\n`)
+    }
+    child.stdout.emit(
+      'data',
+      '{"event":"result","result":{"status":"SUCCESS","response":"Saved final MP4."}}\n',
+    )
+
+    const mid = service.getJob(videoJob.id)
+    assert.equal(mid.progressLog.length, 60)
+    assert.equal(mid.progressLog.some((line) => line.includes('unknown_blob')), false)
+    assert.equal(mid.progressLog.some((line) => line.length > 200), false)
+
+    fs.writeFileSync(path.join(acc.outputPath, 'fresh.mp4'), 'NEW_MP4')
+    fs.mkdirSync(path.join(acc.outputPath, 'nested'), { recursive: true })
+    fs.writeFileSync(path.join(acc.outputPath, 'nested', 'bonus.webm'), 'NEW_WEBM')
+
+    child.emit('close', 0)
+
+    const done = service.getJob(videoJob.id)
+    assert.equal(done.status, 'completed')
+    assert.equal(done.exitCode, 0)
+    assert.equal(done.error, null)
+    assert.equal(done.summary, 'Saved final MP4.')
+    assert.deepEqual(done.outputNames, ['fresh.mp4', 'nested/bonus.webm'])
+    assert.equal(done.resultCount, 2)
+    assert.equal(Boolean(done.finishedAt), true)
+    assert.equal(service.hasActiveJobs(), false)
+    assert.equal(completed.length, 1)
+    assert.deepEqual(completed[0].outputNames, ['fresh.mp4', 'nested/bonus.webm'])
+
+    const argsSample = buildAgyArgs('Data/Launchers/job-test.md')
+    assert.equal(argsSample.includes('--dangerously-skip-permissions'), false)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test('AgentJobService fails fast without agy, handles failures, cancels cleanly, and shuts down active jobs', () => {
+  const fx = makeFixture()
+  try {
+    const acc = fx.accountStore.createAccount({ name: 'EdgeAcc' })
+    let guiOpened = false
+    const missingService = createAgentJobService({
+      paths: fx.paths,
+      detectLaunchersFn: () => ({
+        internal: {
+          agy: null,
+          antigravity: 'C:\\Tools\\Antigravity.exe',
+        },
+      }),
+      spawnFn: () => {
+        guiOpened = true
+        return createFakeChild(1)
+      },
+    })
+    assert.throws(
+      () =>
+        missingService.startAnalyzeJob({
+          accountId: acc.id,
+          refId: 'ref_1',
+          title: 'Ref 1',
+          prompt: 'Analyze',
+        }),
+      /agy\.exe/i,
+    )
+    assert.equal(guiOpened, false)
+    assert.equal(missingService.hasActiveJobs(), false)
+
+    const spawned = []
+    const killedPids = []
+    const service = createAgentJobService({
+      paths: fx.paths,
+      detectLaunchersFn: () => ({ internal: { agy: 'C:\\Tools\\agy.exe' } }),
+      spawnFn: (exe, args, opts) => {
+        const child = createFakeChild(2000 + spawned.length)
+        spawned.push({ exe, args, opts, child })
+        return child
+      },
+      killProcessTreeFn: (pid) => {
+        killedPids.push(pid)
+      },
+    })
+
+    const failJob = service.startAnalyzeJob({
+      accountId: acc.id,
+      refId: 'ref_fail',
+      title: 'Fail Ref',
+      prompt: 'Analyze fail ref',
+    })
+    spawned[0].child.stderr.emit('data', 'Network timeout while fetching reference\n')
+    spawned[0].child.emit('close', 2)
+    const afterFail = service.getJob(failJob.id)
+    assert.equal(afterFail.status, 'failed')
+    assert.equal(afterFail.exitCode, 2)
+    assert.equal(afterFail.error.includes('Network timeout'), true)
+
+    const resultErrJob = service.startAnalyzeJob({
+      accountId: acc.id,
+      refId: 'ref_err',
+      title: 'Result Err Ref',
+      prompt: 'Analyze error result ref',
+    })
+    spawned[1].child.stdout.emit(
+      'data',
+      '{"event":"result","result":{"status":"ERROR","error":"Model quota exhausted"}}\n',
+    )
+    spawned[1].child.emit('close', 0)
+    const afterResultErr = service.getJob(resultErrJob.id)
+    assert.equal(afterResultErr.status, 'failed')
+    assert.equal(afterResultErr.error.includes('Model quota exhausted'), true)
+
+    const cancelTarget = service.startAnalyzeJob({
+      accountId: acc.id,
+      refId: 'ref_cancel',
+      title: 'Cancel Ref',
+      prompt: 'Analyze cancel ref',
+    })
+    assert.equal(service.hasActiveJobs(), true)
+    const cancelled = service.cancelJob(cancelTarget.id)
+    assert.equal(cancelled.status, 'cancelled')
+    assert.equal(cancelled.error, null)
+    assert.equal(service.hasActiveJobs(), false)
+    spawned[2].child.emit('close', 1)
+    assert.equal(service.getJob(cancelTarget.id).status, 'cancelled')
+    if (process.platform === 'win32') {
+      assert.deepEqual(killedPids, [2002])
+    } else {
+      assert.equal(spawned[2].child.killed, true)
+    }
+
+    const shutdownTarget = service.startAnalyzeJob({
+      accountId: acc.id,
+      refId: 'ref_shutdown',
+      title: 'Shutdown Ref',
+      prompt: 'Analyze shutdown ref',
+    })
+    assert.equal(service.hasActiveJobs(), true)
+    service.shutdownAll()
+    assert.equal(service.getJob(shutdownTarget.id).status, 'cancelled')
+    assert.equal(service.hasActiveJobs(), false)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test('server exposes agent job RPC endpoints, rejects duplicates, syncs analyzed ref, and shuts down cleanly', async () => {
+  const fx = makeFixture()
+  const spawned = []
+  const instance = createRadiumServer({
+    rootDir: fx.rootDir,
+    autoExit: false,
+    agentJobOptions: {
+      detectLaunchersFn: () => ({ internal: { agy: 'C:\\Tools\\agy.exe' } }),
+      spawnFn: (exe, args, opts) => {
+        const child = createFakeChild(5000 + spawned.length)
+        spawned.push({ exe, args, opts, child })
+        return child
+      },
+      killProcessTreeFn: () => {},
+    },
+  })
+  try {
+    const { port } = await instance.listen(0)
+
+    const createAccRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/createAccount',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'RpcJobs' }),
+    })
+    const acc = JSON.parse(createAccRes.body).data
+
+    const otherAccRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/createAccount',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'OtherJobs' }),
+    })
+    const otherAcc = JSON.parse(otherAccRes.body).data
+
+    const refRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/addReferenceUrl',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: acc.id, name: 'HookRef', url: 'https://example.com/hook' }),
+    })
+    const ref = JSON.parse(refRes.body).data
+
+    const initialList = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/listAgentJobs',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: acc.id }),
+    })
+    assert.equal(initialList.status, 200)
+    assert.deepEqual(JSON.parse(initialList.body).data, [])
+
+    const startAnalyzeRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/startAnalyzeJob',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: acc.id, refId: ref.id }),
+    })
+    assert.equal(startAnalyzeRes.status, 200)
+    const analyzeJob = JSON.parse(startAnalyzeRes.body).data
+    assert.equal(analyzeJob.kind, 'analyze')
+    assert.equal(analyzeJob.targetId, ref.id)
+    assert.equal(analyzeJob.title, 'HookRef')
+    assert.equal(analyzeJob.status, 'running')
+    assert.equal(instance.agentJobService.hasActiveJobs(), true)
+
+    const dupAnalyzeRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/startAnalyzeJob',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: acc.id, refId: ref.id }),
+    })
+    assert.equal(dupAnalyzeRes.status, 400)
+    assert.match(JSON.parse(dupAnalyzeRes.body).error, /already active/i)
+
+    const analyzePromptText = fs.readFileSync(
+      path.join(instance.paths.launchersDir, `job-${analyzeJob.id}.md`),
+      'utf8',
+    )
+    assert.equal(analyzePromptText.includes('HookRef_Ref.md'), true)
+    assert.equal(analyzePromptText.includes('Pending analysis'), true)
+    assert.equal(analyzePromptText.includes('without opening any GUI windows'), true)
+
+    fs.writeFileSync(ref.refMdPath, '# Reference Breakdown: HookRef\n\n| Status | Analyzed |\n\nFast hook cuts.')
+    spawned[0].child.stdout.emit(
+      'data',
+      '{"event":"result","result":{"status":"SUCCESS","response":"Updated HookRef_Ref.md"}}\n',
+    )
+    spawned[0].child.emit('close', 0)
+
+    const getAnalyzeRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/getAgentJob',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId: analyzeJob.id }),
+    })
+    assert.equal(getAnalyzeRes.status, 200)
+    assert.equal(JSON.parse(getAnalyzeRes.body).data.status, 'completed')
+
+    const refsAfter = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/listReferences',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: acc.id }),
+    })
+    assert.equal(JSON.parse(refsAfter.body).data[0].analysisStatus, 'analyzed')
+
+    const startVideoRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/startCreateVideoJob',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: acc.id, includeInstructions: true }),
+    })
+    assert.equal(startVideoRes.status, 200)
+    const videoJob = JSON.parse(startVideoRes.body).data
+    assert.equal(videoJob.kind, 'create_video')
+    assert.equal(videoJob.status, 'running')
+
+    const listAllRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/listAgentJobs',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    assert.deepEqual(
+      JSON.parse(listAllRes.body).data.map((item) => item.id),
+      [videoJob.id, analyzeJob.id],
+    )
+
+    const listOtherRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/listAgentJobs',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: otherAcc.id }),
+    })
+    assert.deepEqual(JSON.parse(listOtherRes.body).data, [])
+
+    const cancelRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/cancelAgentJob',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId: videoJob.id }),
+    })
+    assert.equal(cancelRes.status, 200)
+    assert.equal(JSON.parse(cancelRes.body).data.status, 'cancelled')
+
+    const missingJobRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/getAgentJob',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId: 'job_missing' }),
+    })
+    assert.equal(missingJobRes.status, 400)
+    assert.match(JSON.parse(missingJobRes.body).error, /not found/i)
+
+    const activeForShutdown = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/startCreateVideoJob',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: otherAcc.id }),
+    })
+    assert.equal(activeForShutdown.status, 200)
+    assert.equal(instance.agentJobService.hasActiveJobs(), true)
+    instance.shutdown()
+    assert.equal(instance.agentJobService.hasActiveJobs(), false)
   } finally {
     instance.shutdown()
     fx.cleanup()

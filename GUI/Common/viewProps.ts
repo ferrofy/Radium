@@ -1,5 +1,6 @@
 import type {
   Account,
+  AgentJob,
   AgentProvider,
   InstructionItem,
   LaunchOptions,
@@ -45,6 +46,10 @@ export interface AccountViewProps {
   onNavigate: (view: NavView) => void;
   onOpenAntigravity: (prompt?: string, options?: LaunchOptions) => Promise<void>;
   onOpenChatGPT: (prompt?: string, options?: LaunchOptions) => Promise<void>;
+  activeJobs: AgentJob[];
+  onStartAnalyzeJob: (refId: string) => Promise<AgentJob | null>;
+  onStartCreateVideoJob: (options?: LaunchOptions) => Promise<AgentJob | null>;
+  onOpenJobOverlay: (jobId: string) => void;
 }
 
 export interface CreateAccountModalProps {

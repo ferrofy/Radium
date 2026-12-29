@@ -4,7 +4,7 @@ const path = require('node:path')
 const os = require('node:os')
 const crypto = require('node:crypto')
 const { spawn } = require('node:child_process')
-const { assertInside, resolvePaths } = require('../Storage/paths.cjs')
+const { accountPaths, assertInside, resolvePaths } = require('../Storage/paths.cjs')
 const { ensureDir, removePathSafe, writeJsonAtomic } = require('../Storage/fsAtomic.cjs')
 const { createSettingsStore } = require('../Storage/SettingsStore.cjs')
 const { createLibraryStore } = require('../Storage/LibraryStore.cjs')
@@ -16,6 +16,7 @@ const { MAX_ATTACHMENT_BYTES, createAttachmentStore } = require('../Storage/Atta
 const { createOutputScanner } = require('../Storage/OutputScanner.cjs')
 const { createGuideGenerator } = require('../Storage/GuideGenerator.cjs')
 const { createLauncherService } = require('../Services/LauncherService.cjs')
+const { createAgentJobService } = require('../Services/AgentJobService.cjs')
 const { getMimeType, serveMediaRequest } = require('./mediaHandler.cjs')
 
 const DEFAULT_PORT = 47821
@@ -216,6 +217,35 @@ function createRadiumServer(options = {}) {
   let exitTimer = null
   let serverPort = 0
 
+  const extraAgentJobOptions = options.agentJobOptions || {}
+  const userOnJobComplete =
+    typeof extraAgentJobOptions.onJobComplete === 'function'
+      ? extraAgentJobOptions.onJobComplete
+      : null
+
+  const agentJobService = createAgentJobService({
+    ...extraAgentJobOptions,
+    paths,
+    onJobComplete: (job) => {
+      if (job.kind === 'analyze' && job.targetId) {
+        try {
+          referenceStore.syncReferenceStatus(job.accountId, job.targetId)
+        } catch {}
+      }
+      try {
+        refreshGuides(job.accountId)
+      } catch {}
+      if (userOnJobComplete) {
+        try {
+          userOnJobComplete(job)
+        } catch {}
+      }
+      if (autoExit && activeClients <= 0 && !agentJobService.hasActiveJobs()) {
+        scheduleAutoExit()
+      }
+    },
+  })
+
   function touchActivity() {
     lastActivityAt = Date.now()
     if (exitTimer) {
@@ -228,7 +258,7 @@ function createRadiumServer(options = {}) {
     if (!autoExit) return
     if (exitTimer) clearTimeout(exitTimer)
     exitTimer = setTimeout(() => {
-      if (activeClients <= 0 && Date.now() - lastActivityAt >= 10000) {
+      if (activeClients <= 0 && !agentJobService.hasActiveJobs() && Date.now() - lastActivityAt >= 10000) {
         shutdown()
       }
     }, 12000)
@@ -502,6 +532,51 @@ function createRadiumServer(options = {}) {
             : undefined
       return launcherService.openAntigravity(account, prompt)
     },
+    startAnalyzeJob: (p) => {
+      const accountId = mustString(p.accountId, 'Account id')
+      const refId = mustString(p.refId, 'Reference id')
+      const account = accountStore.getRawAccount(accountId)
+      if (!account) throw Error('Account not found.')
+      const { reference } = referenceStore.readReferenceMd(accountId, refId)
+      const prompt = referenceStore.buildReferenceAnalysisPrompt(accountId, refId)
+      return agentJobService.startAnalyzeJob({
+        accountId,
+        refId,
+        title: reference.name,
+        prompt,
+      })
+    },
+    startCreateVideoJob: (p) => {
+      const accountId = mustString(p.accountId, 'Account id')
+      const account = accountStore.getRawAccount(accountId)
+      if (!account) throw Error('Account not found.')
+      const focusScriptId =
+        typeof p.focusScriptId === 'string' && p.focusScriptId.trim() ? p.focusScriptId.trim() : null
+      const scripts = scriptStore.listScripts(accountId)
+      const focusScript = focusScriptId ? scripts.find((item) => item.id === focusScriptId) : null
+      const title = focusScript ? focusScript.title : `${account.name} Queue`
+      const prompt = buildPromptForPayload({ ...p, focusScriptId: focusScriptId || '' }, account)
+      const dirs = accountPaths(paths, account.folderName)
+      return agentJobService.startCreateVideoJob({
+        accountId,
+        focusScriptId,
+        title,
+        prompt,
+        outputDir: dirs.outputDir,
+      })
+    },
+    getAgentJob: (p) => {
+      const jobId = mustString(p.jobId, 'Job id')
+      const job = agentJobService.getJob(jobId)
+      if (!job) throw Error('Job not found.')
+      return job
+    },
+    listAgentJobs: (p) => {
+      const accountId =
+        typeof p.accountId === 'string' && p.accountId.trim() ? p.accountId.trim() : undefined
+      return agentJobService.listJobs(accountId)
+    },
+    cancelAgentJob: (p) => agentJobService.cancelJob(mustString(p.jobId, 'Job id')),
     openChatGPT: async (p) => {
       const account = p.accountId ? accountStore.getRawAccount(p.accountId) : null
       const prompt =
@@ -881,6 +956,7 @@ function createRadiumServer(options = {}) {
 
   function shutdown() {
     if (exitTimer) clearTimeout(exitTimer)
+    agentJobService.shutdownAll()
     removeLockFile()
     server.close(() => {
       if (options.exitOnClose) process.exit(0)
@@ -923,6 +999,7 @@ function createRadiumServer(options = {}) {
     listen,
     shutdown,
     getPort: () => serverPort,
+    agentJobService,
   }
 }
 

@@ -336,6 +336,25 @@ function createReferenceStore(paths, accountStore) {
     return true
   }
 
+  function syncReferenceStatus(accountId, refId) {
+    const account = accountStore.getRawAccount(accountId)
+    if (!account) return null
+    const { referencesDir, indexFile, items } = getRefsMeta(account)
+    const found = items.find((item) => item.id === refId)
+    if (!found) return null
+    const refMdPath = assertInside(referencesDir, found.refMdFileName || `${found.slug}_Ref.md`)
+    const text = readTextSafe(refMdPath, '')
+    if (!text.trim() || text.includes('Pending analysis')) {
+      return hydrateReference(referencesDir, found)
+    }
+    if (found.analysisStatus !== 'analyzed') {
+      found.analysisStatus = 'analyzed'
+      found.updatedAt = new Date().toISOString()
+      saveRefsMeta(indexFile, items)
+    }
+    return hydrateReference(referencesDir, found)
+  }
+
   function buildReferenceAnalysisPrompt(accountId, refId) {
     const account = accountStore.getRawAccount(accountId)
     if (!account) throw Error('Account not found.')
@@ -349,7 +368,8 @@ function createReferenceStore(paths, accountStore) {
       `Read \`GUIDE.md\` and \`Accounts/${account.folderName}/GUIDE.md\`.`,
       `Analyze reference "${ref.name}" (${sourceTarget}) frame by frame.`,
       `Fill \`${refMdRel}\` completely: overview & hook, pacing/rhythm/cuts, camera/framing/zooms, transitions & motion graphics, editing style timeline table, typography/captions/layout, visual look/color grade/lighting, characters/subjects/props, audio (voice, BGM, SFX), reusable style notes & prompt rules, and checklist.`,
-      `Update status in \`${refMdRel}\` to analyzed when finished.`,
+      `Replace \`Pending analysis\` with \`Analyzed\` in \`${refMdRel}\`, check off completed checklist items, and update \`analysisStatus\` to \`"analyzed"\` for \`${ref.id}\` in \`Accounts/${account.folderName}/References/references.json\`.`,
+      `Execute autonomously in the background without opening any GUI windows.`,
     ].join('\n\n')
   }
 
@@ -370,6 +390,7 @@ function createReferenceStore(paths, accountStore) {
     saveReferenceMd,
     deleteReference,
     buildReferenceAnalysisPrompt,
+    syncReferenceStatus,
     countReferences,
     buildReferenceTemplate,
   }

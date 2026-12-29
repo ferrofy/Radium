@@ -50,7 +50,7 @@ const PROVIDERS: {
     id: 'antigravity',
     label: 'Antigravity',
     emoji: '✨',
-    hint: 'Desktop app',
+    hint: 'Background',
   },
   {
     id: 'chatgpt',
@@ -273,7 +273,15 @@ export function AgentLaunchModal({
               ) : (
                 <ArrowUpRight size={14} strokeWidth={2.2} />
               )}
-              <span>{busy ? 'Opening...' : `Send to ${activeProviderLabel}`}</span>
+              <span>
+                {busy
+                  ? selectedAgent === 'antigravity'
+                    ? 'Starting...'
+                    : 'Opening...'
+                  : selectedAgent === 'antigravity'
+                    ? 'Run in Background'
+                    : `Send to ${activeProviderLabel}`}
+              </span>
             </button>
           </>
         ) : undefined
@@ -453,7 +461,7 @@ export function AgentLaunchModal({
 
         {canAttach && (
           <p className="rd-launch-flow-hint">
-            Sends prompt, refs, instructions &amp; images → saves to Output/
+            Runs in background → saves to Output/
           </p>
         )}
       </div>

@@ -8,6 +8,7 @@ import {
   Film,
   FolderOpen,
   Link2,
+  Loader2,
   Plus,
   Trash2,
   Unlink,
@@ -56,9 +57,11 @@ export function ScriptsView({
   defaultLauncher,
   scripts,
   instructions,
+  activeJobs,
   onRefreshScripts,
   onRefreshAccount,
-  onOpenAntigravity,
+  onStartCreateVideoJob,
+  onOpenJobOverlay,
   onOpenChatGPT,
   onNavigate,
 }: AccountViewProps) {
@@ -83,6 +86,16 @@ export function ScriptsView({
   const [createVideoOpen, setCreateVideoOpen] = useState(false);
   const [includeInstructions, setIncludeInstructions] = useState(true);
   const [launchingAgent, setLaunchingAgent] = useState(false);
+
+  const activeVideoJob = useMemo(
+    () =>
+      activeJobs.find(
+        (j) =>
+          j.kind === 'create_video' &&
+          (j.status === 'queued' || j.status === 'running')
+      ),
+    [activeJobs]
+  );
 
   const ordered = useMemo(
     () => [...scripts].sort((a, b) => a.order - b.order),
@@ -296,16 +309,17 @@ export function ScriptsView({
       attachmentIds: options?.attachmentIds,
     };
     try {
-      const { prompt } = await radiumApi.buildAccountPrompt(
-        account.id,
-        undefined,
-        mergedOptions
-      );
-      setCreateVideoOpen(false);
       if (agent === 'chatgpt') {
+        const { prompt } = await radiumApi.buildAccountPrompt(
+          account.id,
+          undefined,
+          mergedOptions
+        );
+        setCreateVideoOpen(false);
         await onOpenChatGPT(prompt, mergedOptions);
       } else {
-        await onOpenAntigravity(prompt, mergedOptions);
+        setCreateVideoOpen(false);
+        await onStartCreateVideoJob(mergedOptions);
       }
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -420,11 +434,26 @@ export function ScriptsView({
             <button
               type="button"
               className="rd-btn rd-btn-primary"
-              disabled={ordered.length === 0 || launchingAgent}
-              onClick={() => setCreateVideoOpen(true)}
+              disabled={!activeVideoJob && (ordered.length === 0 || launchingAgent)}
+              onClick={() => {
+                if (activeVideoJob) {
+                  onOpenJobOverlay(activeVideoJob.id);
+                  return;
+                }
+                setCreateVideoOpen(true);
+              }}
             >
-              <Film size={14} aria-hidden="true" />
-              Create Video
+              {activeVideoJob ? (
+                <>
+                  <Loader2 size={14} className="spin" aria-hidden="true" />
+                  Creating…
+                </>
+              ) : (
+                <>
+                  <Film size={14} aria-hidden="true" />
+                  Create Video
+                </>
+              )}
             </button>
           </div>
         </div>

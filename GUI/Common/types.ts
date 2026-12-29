@@ -10,6 +10,34 @@ export type NavView =
 
 export type AgentProvider = 'antigravity' | 'chatgpt';
 
+export type AgentJobKind = 'analyze' | 'create_video';
+
+export type AgentJobStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface AgentJob {
+  id: string;
+  kind: AgentJobKind;
+  accountId: string;
+  status: AgentJobStatus;
+  title: string;
+  stage: string;
+  progressLog: string[];
+  targetId: string | null;
+  startedAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  exitCode: number | null;
+  error: string | null;
+  summary: string | null;
+  outputNames: string[];
+  resultCount: number;
+}
+
 export type ScriptStatus = 'queued' | 'in_progress' | 'done';
 
 export type ReferenceKind = 'video' | 'url' | 'image' | 'file';
