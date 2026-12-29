@@ -1,0 +1,260 @@
+{
+  "title": "Landscape Title",
+  "compositionId": "main",
+  "format": "landscape",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "duration": 12,
+  "accent": "#22d3ee",
+  "accentWarm": "#fb923c",
+  "showProgressBar": true,
+  "voiceover": {
+    "voice": "en-US-AndrewNeural",
+    "rate": "+0%",
+    "pitch": "+0Hz",
+    "volume": "+0%"
+  },
+  "subtitleStyle": {
+    "style": "pill",
+    "theme": "dark",
+    "maxWords": 8,
+    "maxChars": 46,
+    "highlightColor": "#22d3ee",
+    "highlightBg": "rgba(34, 211, 238, 0.18)"
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "start": 0,
+      "duration": 4,
+      "background": "studio-grid",
+      "transitionIn": {
+        "type": "cut",
+        "duration": 0.1
+      },
+      "camera": {
+        "type": "zoomIn",
+        "fromScale": 1,
+        "scale": 1.05
+      },
+      "narration": "Welcome to your automated video studio.",
+      "narrationOffset": 0.2,
+      "props": [
+        {
+          "type": "title",
+          "badge": "OVERVIEW",
+          "title": "Main Headline",
+          "subtitle": "Clean landscape layout ready to render.",
+          "x": 0.34,
+          "y": 0.42,
+          "start": 0.12,
+          "end": 3.85,
+          "enter": "left",
+          "exit": "fade"
+        }
+      ],
+      "characters": [
+        {
+          "id": "nova",
+          "type": "robot",
+          "stance": "standing",
+          "accent": "#22d3ee",
+          "x": 0.72,
+          "y": 0.77,
+          "scale": 1.05,
+          "expression": "happy",
+          "idle": true,
+          "blinks": [1.8, 3.3],
+          "actions": [
+            {
+              "type": "wave",
+              "side": "right",
+              "at": 0.3,
+              "cycles": 2
+            },
+            {
+              "type": "talk",
+              "start": 0.25,
+              "end": 2.9,
+              "endExpression": "happy"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "detail",
+      "start": 4,
+      "duration": 4,
+      "background": "warm-desk",
+      "transitionIn": {
+        "type": "wipeUp",
+        "duration": 0.45
+      },
+      "camera": {
+        "type": "panRight",
+        "distance": 42
+      },
+      "narration": "Pair simple visuals with synced voice and captions.",
+      "narrationOffset": 0.2,
+      "props": [
+        {
+          "type": "card",
+          "label": "WORKFLOW",
+          "value": "4 Steps",
+          "note": "Script, voice, build, render",
+          "progress": 1,
+          "width": 560,
+          "x": 0.31,
+          "y": 0.44,
+          "start": 0.25,
+          "end": 3.8,
+          "enter": "up",
+          "exit": "fade"
+        }
+      ],
+      "characters": [
+        {
+          "id": "nova",
+          "type": "robot",
+          "stance": "standing",
+          "accent": "#0284c7",
+          "x": 0.68,
+          "y": 0.77,
+          "scale": 0.98,
+          "expression": "thinking",
+          "idle": true,
+          "blinks": [1.6, 3.2],
+          "actions": [
+            {
+              "type": "point",
+              "side": "left",
+              "at": 0.4,
+              "hold": 0.9
+            },
+            {
+              "type": "talk",
+              "start": 0.28,
+              "end": 3.1,
+              "endExpression": "happy"
+            }
+          ]
+        },
+        {
+          "id": "byte",
+          "type": "helper",
+          "accent": "#f97316",
+          "x": 0.84,
+          "y": 0.66,
+          "scale": 0.82,
+          "expression": "excited",
+          "idle": true,
+          "blinks": [2.2],
+          "enter": {
+            "type": "right",
+            "at": 0.2,
+            "duration": 0.55,
+            "distance": 260
+          },
+          "actions": [
+            {
+              "type": "bounce",
+              "at": 1.6,
+              "height": 42
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "start": 8,
+      "duration": 4,
+      "background": "sky-horizon",
+      "transitionIn": {
+        "type": "fade",
+        "duration": 0.45
+      },
+      "camera": {
+        "type": "kenBurns",
+        "dx": -24,
+        "dy": -12
+      },
+      "narration": "Drop in a new script and render locally.",
+      "narrationOffset": 0.2,
+      "props": [
+        {
+          "type": "title",
+          "badge": "READY",
+          "title": "Build More",
+          "subtitle": "Swap script.json and run.",
+          "x": 0.34,
+          "y": 0.42,
+          "start": 0.2,
+          "end": 3.85,
+          "enter": "pop",
+          "exit": "fade"
+        },
+        {
+          "type": "chip",
+          "icon": "check",
+          "text": "CPU Ready",
+          "accent": "#0284c7",
+          "x": 0.34,
+          "y": 0.62,
+          "start": 0.65,
+          "end": 3.85,
+          "enter": "up",
+          "exit": "fade"
+        }
+      ],
+      "characters": [
+        {
+          "id": "nova",
+          "type": "robot",
+          "stance": "hover",
+          "accent": "#0284c7",
+          "x": 0.69,
+          "y": 0.76,
+          "scale": 1,
+          "expression": "proud",
+          "idle": true,
+          "blinks": [1.5, 3.1],
+          "actions": [
+            {
+              "type": "talk",
+              "start": 0.25,
+              "end": 2.9,
+              "endExpression": "proud"
+            },
+            {
+              "type": "wave",
+              "side": "right",
+              "at": 2.1,
+              "cycles": 2
+            }
+          ]
+        },
+        {
+          "id": "byte",
+          "type": "helper",
+          "accent": "#f97316",
+          "x": 0.85,
+          "y": 0.65,
+          "scale": 0.8,
+          "expression": "wink",
+          "idle": true,
+          "blinks": [2.4],
+          "actions": [
+            {
+              "type": "gesture",
+              "at": 0.55,
+              "hold": 0.6
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

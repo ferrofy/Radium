@@ -1,0 +1,182 @@
+.lg-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 28px;
+  background: var(--bg-canvas);
+  overflow-y: auto;
+}
+
+.lg-theme-btn {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+  z-index: 10;
+}
+
+.lg-inner {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+}
+
+.lg-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.lg-wordmark {
+  font-size: 13px;
+  font-weight: 660;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.lg-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  color: var(--text-primary);
+}
+
+.lg-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(154px, 180px));
+  justify-content: center;
+  gap: 18px;
+}
+
+.lg-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 16px 18px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  transition:
+    transform var(--dur-mid) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-mid) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.lg-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--card-accent, var(--border-accent));
+  box-shadow: var(--shadow-md);
+}
+
+.lg-card:active {
+  transform: scale(0.97);
+}
+
+.lg-avatar-wrap {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--bg-surface-2);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+
+.lg-avatar-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lg-lock-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+}
+
+.lg-name {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 630;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  max-width: 100%;
+}
+
+.lg-card-new {
+  border-style: dashed;
+  border-color: var(--border-default);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.lg-card-new:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lg-new-icon {
+  width: 84px;
+  height: 84px;
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border-default);
+  background: var(--bg-surface);
+}
+
+.lg-unlock-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.lg-unlock-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+}
+
+.lg-unlock-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lg-error {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--danger);
+}

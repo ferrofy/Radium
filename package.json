@@ -1,0 +1,41 @@
+{
+  "name": "ai-videos",
+  "productName": "Radium",
+  "version": "2.0.0",
+  "description": "AI Video Studio desktop workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "doctor": "hyperframes doctor",
+    "build": "node scripts/build_video.mjs",
+    "render": "node scripts/render_video.mjs",
+    "verify": "node scripts/verify_video.mjs",
+    "gui:dev": "vite",
+    "gui:build": "tsc --noEmit && vite build",
+    "start": "node Backend/Server/server.cjs --open",
+    "server": "node Backend/Server/server.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "icon": "node Backend/Scripts/icon.cjs",
+    "avatars": "node Backend/Scripts/avatars.cjs",
+    "launcher": "node Backend/Scripts/build_launcher.cjs",
+    "shortcut": "node Backend/Scripts/create_shortcut.cjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "gsap": "^3.15.1",
+    "hyperframes": "^0.10.75",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "png-to-ico": "^3.0.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}

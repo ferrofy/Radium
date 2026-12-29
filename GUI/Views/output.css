@@ -1,0 +1,125 @@
+.out-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.out-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.out-thumb {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  background: var(--bg-canvas);
+  border: none;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.out-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.out-play-pill {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(9, 12, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f3f6f9;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.out-thumb:hover .out-play-pill {
+  transform: scale(1.08);
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--text-inverse);
+}
+
+.out-ext-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(9, 12, 16, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f3f6f9;
+  font-size: 10px;
+  font-weight: 660;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+}
+
+.out-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+}
+
+.out-name {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 630;
+  color: var(--text-primary);
+}
+
+.out-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.out-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.out-player-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.out-player-video {
+  width: 100%;
+  max-height: 68vh;
+  border-radius: var(--radius-md);
+  background: #000000;
+  display: block;
+}
+
+.out-player-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

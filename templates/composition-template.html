@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Video Composition</title>
+  <link rel="stylesheet" href="../../engine/core.css">
+  <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#070b14;}</style>
+</head>
+<body>
+  <div id="root" data-composition-id="main" data-start="0" data-duration="9" data-width="1080" data-height="1920" data-fps="30">
+    <audio id="voiceover" src="./voiceover.mp3" data-start="0" data-duration="9" data-track-index="0" data-volume="1"></audio>
+  </div>
+  <script src="../../engine/gsap.min.js"></script>
+  <script src="../../engine/backgrounds.js"></script>
+  <script src="../../engine/characters.js"></script>
+  <script src="../../engine/character-motion.js"></script>
+  <script src="../../engine/subtitles.js"></script>
+  <script src="../../engine/stage.js"></script>
+  <script>
+    const SPEC = {
+      title: "Video Composition",
+      compositionId: "main",
+      format: "vertical",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      duration: 9,
+      accent: "#22d3ee",
+      accentWarm: "#fb923c",
+      showProgressBar: true,
+      subtitleStyle: {
+        style: "pill",
+        theme: "dark",
+        maxWords: 5,
+        maxChars: 28
+      },
+      scenes: [
+        {
+          id: "scene-1",
+          start: 0,
+          duration: 9,
+          background: "studio-grid",
+          transitionIn: { type: "cut", duration: 0.1 },
+          camera: { type: "zoomIn", fromScale: 1, scale: 1.06 },
+          props: [
+            {
+              type: "title",
+              badge: "TEMPLATE",
+              title: "Your Title",
+              subtitle: "Replace SPEC with your script.",
+              x: 0.5,
+              y: 0.22,
+              start: 0.1,
+              end: 8.8,
+              enter: "pop",
+              exit: "fade"
+            }
+          ],
+          characters: [
+            {
+              id: "nova",
+              type: "robot",
+              stance: "standing",
+              accent: "#22d3ee",
+              x: 0.5,
+              y: 0.72,
+              scale: 1.22,
+              expression: "happy",
+              idle: true,
+              blinks: [2.0, 5.0, 7.6],
+              actions: [
+                { type: "wave", side: "right", at: 0.4, cycles: 2 }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+    const SUBTITLES = null;
+    const STAGE = window.AIVideoEngine.stage.renderStage(document.getElementById("root"), SPEC, { subtitles: SUBTITLES });
+    window.__timelines = window.__timelines || {};
+    window.__timelines["main"] = STAGE.timeline;
+  </script>
+</body>
+</html>

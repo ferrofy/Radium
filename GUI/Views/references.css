@@ -1,0 +1,240 @@
+.rf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+  gap: 16px;
+}
+
+.rf-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  overflow: hidden;
+  position: relative;
+}
+
+.rf-media-btn {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: var(--bg-canvas);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rf-media-btn img,
+.rf-media-btn video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.rf-link-tile,
+.rf-file-tile {
+  width: 100%;
+  height: 100%;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+}
+
+.rf-link-tile {
+  color: var(--info);
+}
+
+.rf-link-domain {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 100%;
+}
+
+.rf-status-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(9, 12, 16, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f3f6f9;
+  font-size: 10.5px;
+  font-weight: 620;
+}
+
+.rf-status-badge.is-analyzed {
+  color: #4af6a8;
+  border-color: rgba(74, 246, 168, 0.35);
+}
+
+.rf-play-orb {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(9, 12, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f3f6f9;
+}
+
+.rf-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 15px;
+  flex: 1;
+}
+
+.rf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rf-name {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 640;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.rf-active-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.rf-media-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rf-mode-toggle .vw-seg-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.rf-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rf-md-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.rf-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rf-mode-pill.is-extract {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.rf-mode-toggle.is-full {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+}
+
+.rf-mode-toggle .vw-seg-btn:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.rf-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 10px;
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rf-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rf-lightbox-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  overflow: hidden;
+  min-height: 200px;
+}
+
+.rf-lightbox-stage img,
+.rf-lightbox-stage video {
+  max-width: 100%;
+  max-height: 68vh;
+  display: block;
+}
+
+.rf-ref-editor {
+  min-height: 380px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
