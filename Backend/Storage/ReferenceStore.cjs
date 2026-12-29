@@ -1,6 +1,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const { accountPaths, assertInside, sanitizeFolderName, shortId, slugify } = require('./paths.cjs')
+const { accountPaths, assertInside, sanitizeFolderName, shortId } = require('./paths.cjs')
 const {
   copyFileSafe,
   ensureDir,
@@ -13,17 +13,6 @@ const {
 
 const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.mkv', '.m4v'])
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.avif'])
-const VALID_PROCESS_MODES = new Set(['extract', 'simple'])
-
-function normalizeProcessMode(rawMode, allowEmpty = false) {
-  if (rawMode === undefined || rawMode === null || rawMode === '') {
-    if (allowEmpty) return 'extract'
-    throw Error('Process mode must be "extract" or "simple".')
-  }
-  const cleaned = String(rawMode).trim().toLowerCase()
-  if (VALID_PROCESS_MODES.has(cleaned)) return cleaned
-  throw Error(`Invalid process mode "${rawMode}". Expected "extract" or "simple".`)
-}
 
 function detectKind(fileName) {
   const ext = path.extname(String(fileName || '')).toLowerCase()
@@ -49,68 +38,98 @@ function safeRefBaseName(rawName, fallback = 'Ref') {
   return sanitizeFolderName(String(rawName || fallback), fallback).replace(/\s+/g, '_')
 }
 
-function buildReferenceTemplate({ name, kind, sourceUrl, mediaFileName, processMode = 'extract' }) {
-  const mode = normalizeProcessMode(processMode, true)
-  const modeLabel = mode === 'simple' ? 'Simple Reference' : 'Extract Elements'
+function buildReferenceTemplate({ name, kind, sourceUrl, mediaFileName }) {
   const sourceLine =
     kind === 'url' && sourceUrl
       ? sourceUrl
       : mediaFileName
         ? `./${mediaFileName}`
         : 'Local reference'
-  const sections = [
+  return [
     `# Reference Breakdown: ${name}`,
     '',
     '| Field | Value |',
     '| --- | --- |',
     `| Source | ${sourceLine} |`,
     `| Type | ${kind} |`,
-    `| Mode | ${modeLabel} |`,
     '| Status | Pending analysis |',
+    '| Duration | |',
+    '| Aspect Ratio | |',
+    '| FPS | |',
     '',
-    '## Pacing & Cuts',
+    '## Overview & Hook',
     '',
-    '- Hook length (first 2s):',
+    '- Opening visual & hook (first 2s):',
+    '- Story arc & retention tactic:',
+    '- Ending / CTA beat:',
+    '',
+    '## Pacing, Rhythm & Cuts',
+    '',
     '- Average shot length:',
     '- Cut rhythm & jump cuts:',
+    '- Beat-sync or energy shifts:',
     '',
-    '## Camera & Zooms',
+    '## Camera, Framing & Zooms',
     '',
-    '- Punch-in / zoom cues:',
-    '- Pans, shakes, or parallax:',
+    '- Shot sizes & composition:',
+    '- Punch-ins, zoom-outs & timing:',
+    '- Pans, tilts, shakes & parallax:',
     '',
-    '## Transitions',
+    '## Transitions & Motion Graphics',
     '',
-    '- Primary transition style:',
+    '- Primary transitions:',
     '- Accent / impact transitions:',
+    '- Overlays, callouts & motion cues:',
     '',
-    '## Audio (BGM & SFX)',
+    '## Editing Style & Timeline Breakdown',
     '',
-    '- Voice tone & pacing:',
-    '- Background music mood / energy:',
-    '- Key sound effects (whoosh, pop, riser):',
+    '| Time | Visual | Motion/Camera | Text/Caption | Audio/SFX |',
+    '| --- | --- | --- | --- | --- |',
+    '| 00:00-00:02 | | | | |',
     '',
-    '## Visual Style, Typography & Grade',
+    '## Typography, Captions & Layout',
     '',
-    '- Color palette & grading:',
-    '- Caption placement, font & highlight style:',
-    '- Editing style notes:',
+    '- Font family, weight & size:',
+    '- Caption placement & safe margins:',
+    '- Highlight colors & word animation:',
     '',
-  ]
-  if (mode === 'extract') {
-    sections.push(
-      '## Extracted Entities Checklist',
-      '',
-      '- [ ] Characters (`character`)',
-      '- [ ] Sub-characters (`sub_character`)',
-      '- [ ] Creatures / Animals (`creature`)',
-      '- [ ] Objects / Vehicles / Props (`object`)',
-      '- [ ] Backgrounds / Environments (`background`, no height)',
-      '- [ ] Overall Visual Style (`visual_style`, no height)',
-      '',
-    )
-  }
-  return sections.join('\n')
+    '## Visual Look, Color Grade & Lighting',
+    '',
+    '- Color palette (hex codes):',
+    '- Contrast, shadows & color grade:',
+    '- Lighting style & background mood:',
+    '',
+    '## Characters, Subjects & Props',
+    '',
+    '- Primary subjects / characters:',
+    '- Recurring props & objects:',
+    '- Backgrounds & environments:',
+    '',
+    '## Audio (Voice, BGM & SFX)',
+    '',
+    '- Voice tone, speed & energy:',
+    '- BGM style, tempo & ducking:',
+    '- SFX cues (whoosh, pop, hit, riser):',
+    '',
+    '## Reusable Style Notes & Prompt Rules',
+    '',
+    '- Core visual rules to carry forward:',
+    '- What to adapt vs keep consistent:',
+    '- Optional variations user may ask for:',
+    '',
+    '## Analysis Checklist',
+    '',
+    '- [ ] Hook & overview captured',
+    '- [ ] Pacing & cuts logged',
+    '- [ ] Camera & zoom cues logged',
+    '- [ ] Transitions & motion graphics logged',
+    '- [ ] Captions & typography documented',
+    '- [ ] Colors, grade & lighting documented',
+    '- [ ] Subjects, props & backgrounds noted',
+    '- [ ] Voice, BGM & SFX documented',
+    '- [ ] Timeline breakdown table filled',
+    '',
+  ].join('\n')
 }
 
 function createReferenceStore(paths, accountStore) {
@@ -152,13 +171,11 @@ function createReferenceStore(paths, accountStore) {
   function hydrateReference(refsDir, item) {
     const refMdPath = assertInside(refsDir, item.refMdFileName || `${item.slug}_Ref.md`)
     const mediaPath = item.mediaFileName ? assertInside(refsDir, item.mediaFileName) : null
-    const processMode = item.processMode === 'simple' ? 'simple' : 'extract'
     return {
       id: item.id,
       name: item.name,
       slug: item.slug,
       kind: item.kind,
-      processMode,
       sourceUrl: item.sourceUrl || null,
       mediaPath: mediaPath && fs.existsSync(mediaPath) ? mediaPath : null,
       refMdPath,
@@ -179,13 +196,13 @@ function createReferenceStore(paths, accountStore) {
       .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
   }
 
-  function addReferenceUrl(accountId, name, url, processMode = 'extract') {
+  function addReferenceUrl(accountId, name, url) {
     const account = accountStore.getRawAccount(accountId)
     if (!account) throw Error('Account not found.')
     const href = validateHttpUrl(url)
-    const mode = normalizeProcessMode(processMode, true)
     const parsed = new URL(href)
-    const cleanName = String(name || parsed.hostname.replace(/^www\./, '')).trim().slice(0, 64) || 'Reference'
+    const fallbackName = parsed.hostname.replace(/^www\./i, '') || 'Reference'
+    const cleanName = String(name || '').trim().slice(0, 64) || fallbackName
     const { referencesDir, indexFile, items } = getRefsMeta(account)
     const slug = uniqueSlug(items, referencesDir, cleanName)
     const refMdFileName = `${slug}_Ref.md`
@@ -197,7 +214,6 @@ function createReferenceStore(paths, accountStore) {
         kind: 'url',
         sourceUrl: href,
         mediaFileName: null,
-        processMode: mode,
       }),
     )
     const now = new Date().toISOString()
@@ -206,7 +222,6 @@ function createReferenceStore(paths, accountStore) {
       name: cleanName,
       slug,
       kind: 'url',
-      processMode: mode,
       sourceUrl: href,
       mediaFileName: null,
       refMdFileName,
@@ -220,10 +235,9 @@ function createReferenceStore(paths, accountStore) {
     return hydrateReference(referencesDir, record)
   }
 
-  function addReferenceFile(accountId, sourcePath, customName = '', originalNameOverride = '', processMode = 'extract') {
+  function addReferenceFile(accountId, sourcePath, customName = '', originalNameOverride = '') {
     const account = accountStore.getRawAccount(accountId)
     if (!account) throw Error('Account not found.')
-    const mode = normalizeProcessMode(processMode, true)
     const resolved = path.resolve(String(sourcePath || ''))
     const stat = fs.lstatSync(resolved, { throwIfNoEntry: false })
     if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
@@ -246,7 +260,6 @@ function createReferenceStore(paths, accountStore) {
         kind,
         sourceUrl: null,
         mediaFileName,
-        processMode: mode,
       }),
     )
     const now = new Date().toISOString()
@@ -255,7 +268,6 @@ function createReferenceStore(paths, accountStore) {
       name: stem,
       slug,
       kind,
-      processMode: mode,
       sourceUrl: null,
       mediaFileName,
       refMdFileName,
@@ -270,23 +282,10 @@ function createReferenceStore(paths, accountStore) {
     return hydrateReference(referencesDir, record)
   }
 
-  function addReferenceFromTempFile(accountId, originalName, tempPath, processMode = 'extract') {
+  function addReferenceFromTempFile(accountId, originalName, tempPath) {
     const ext = path.extname(String(originalName || ''))
     const stem = path.basename(String(originalName || 'Reference'), ext)
-    return addReferenceFile(accountId, tempPath, stem, originalName, processMode)
-  }
-
-  function updateReferenceMode(accountId, refId, processMode) {
-    const account = accountStore.getRawAccount(accountId)
-    if (!account) throw Error('Account not found.')
-    const mode = normalizeProcessMode(processMode, false)
-    const { referencesDir, indexFile, items } = getRefsMeta(account)
-    const found = items.find((item) => item.id === refId)
-    if (!found) throw Error('Reference not found.')
-    found.processMode = mode
-    found.updatedAt = new Date().toISOString()
-    saveRefsMeta(indexFile, items)
-    return hydrateReference(referencesDir, found)
+    return addReferenceFile(accountId, tempPath, stem, originalName)
   }
 
   function readReferenceMd(accountId, refId) {
@@ -337,35 +336,20 @@ function createReferenceStore(paths, accountStore) {
     return true
   }
 
-  function buildReferenceAnalysisPrompt(accountId, refId, processMode) {
+  function buildReferenceAnalysisPrompt(accountId, refId) {
     const account = accountStore.getRawAccount(accountId)
     if (!account) throw Error('Account not found.')
     const { referencesDir, items } = getRefsMeta(account)
     const found = items.find((item) => item.id === refId)
     if (!found) throw Error('Reference not found.')
     const ref = hydrateReference(referencesDir, found)
-    const mode =
-      processMode === undefined || processMode === null || processMode === ''
-        ? ref.processMode
-        : normalizeProcessMode(processMode, false)
     const sourceTarget = ref.sourceUrl || `Accounts/${account.folderName}/References/${found.mediaFileName}`
     const refMdRel = `Accounts/${account.folderName}/References/${found.refMdFileName}`
-    const entitiesRel = `Accounts/${account.folderName}/Style/entities.json`
-    if (mode === 'simple') {
-      return [
-        `Read \`GUIDE.md\` and \`Accounts/${account.folderName}/GUIDE.md\`.`,
-        `Process reference "${ref.name}" (${sourceTarget}) in \`simple\` reference mode.`,
-        `Write a concise generation reference breakdown into \`${refMdRel}\` covering pacing, cuts, camera/zooms, transitions, typography, captions, color grade, BGM, SFX, and editing style.`,
-        `Do NOT extract visual elements or modify \`${entitiesRel}\`.`,
-        `Mark the reference status as analyzed in \`${refMdRel}\` when finished.`,
-      ].join('\n\n')
-    }
     return [
       `Read \`GUIDE.md\` and \`Accounts/${account.folderName}/GUIDE.md\`.`,
-      `Analyze reference "${ref.name}" (${sourceTarget}) frame by frame in \`extract\` mode.`,
-      `Write the full breakdown into \`${refMdRel}\` (pacing, cuts, camera/zooms, transitions, typography, captions, color grade, BGM, SFX, editing style, and checklist).`,
-      `Separate all unique visual elements (\`character\`, \`sub_character\`, \`creature\`, \`object\`, \`background\`, \`visual_style\`) into \`${entitiesRel}\`, keeping foreground elements and backgrounds separated for video reuse. Never include \`height\` on \`background\` or \`visual_style\`, and respect existing user edits/deletions.`,
-      `Mark the reference status as analyzed in \`${refMdRel}\` when finished.`,
+      `Analyze reference "${ref.name}" (${sourceTarget}) frame by frame.`,
+      `Fill \`${refMdRel}\` completely: overview & hook, pacing/rhythm/cuts, camera/framing/zooms, transitions & motion graphics, editing style timeline table, typography/captions/layout, visual look/color grade/lighting, characters/subjects/props, audio (voice, BGM, SFX), reusable style notes & prompt rules, and checklist.`,
+      `Update status in \`${refMdRel}\` to analyzed when finished.`,
     ].join('\n\n')
   }
 
@@ -382,21 +366,18 @@ function createReferenceStore(paths, accountStore) {
     addReferenceUrl,
     addReferenceFile,
     addReferenceFromTempFile,
-    updateReferenceMode,
     readReferenceMd,
     saveReferenceMd,
     deleteReference,
     buildReferenceAnalysisPrompt,
     countReferences,
     buildReferenceTemplate,
-    normalizeProcessMode,
   }
 }
 
 module.exports = {
   createReferenceStore,
   buildReferenceTemplate,
-  normalizeProcessMode,
   safeRefBaseName,
   validateHttpUrl,
 }

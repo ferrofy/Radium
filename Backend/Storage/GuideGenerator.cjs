@@ -6,94 +6,69 @@ function buildWorkspaceGuide() {
   return [
     '# Radium Studio Guide',
     '',
-    'This workspace powers multi-account vertical video production. Every path below is relative to this workspace root.',
+    'Multi-account vertical video workspace. Paths below are relative to the workspace root.',
     '',
     '## Folder Layout',
     '',
     '| Path | Purpose |',
     '| --- | --- |',
-    '| `Accounts/<AccountName>/GUIDE.md` | Account-specific rules, defaults, and current assets |',
-    '| `Accounts/<AccountName>/Scripts/` | Ordered video queue (`queue.json`) and one text file per video |',
+    '| `Accounts/<AccountName>/GUIDE.md` | Account rules, defaults, and current assets |',
+    '| `Accounts/<AccountName>/Scripts/` | Ordered queue (`queue.json`) and script files |',
+    '| `Accounts/<AccountName>/Instructions/` | Custom instructions (`instructions.json`, synced `INSTRUCTIONS.md`) |',
     '| `Accounts/<AccountName>/Skills/` | Skills assigned to this account |',
     '| `Accounts/<AccountName>/References/` | Reference videos, links, and companion `<Name>_Ref.md` breakdowns |',
-    '| `Accounts/<AccountName>/Style/entities.json` | Extracted visual bible for this account |',
+    '| `Accounts/<AccountName>/Attachments/` | Prompt image attachments for Create Video |',
     '| `Accounts/<AccountName>/Output/` | Final rendered `.mp4` videos |',
     '| `.agents/skills/` | Built-in shared video skills |',
     '| `engine/`, `scripts/`, `templates/` | Shared HyperFrames rendering pipeline |',
     '',
-    '## Global Video Contract',
+    '## Video Contract',
     '',
     '- Aspect ratio is locked to `9:16` vertical (`1080x1920`).',
-    '- Video duration is independent per script — pace each video naturally to fit its narration and hooks.',
-    '- Voice defaults to AI choice (`voiceMode: "ai"`). When an account sets `voiceMode: "custom"`, use the exact `voice` value from `account.json`.',
-    '- Always write final rendered `.mp4` files inside `Accounts/<AccountName>/Output/`.',
+    '- Duration is independent per script.',
+    '- Voice defaults to AI choice (`voiceMode: "ai"`). If `voiceMode: "custom"`, use `voice` from `account.json`.',
+    '- Save final rendered `.mp4` files in `Accounts/<AccountName>/Output/`.',
     '',
-    '## Reading Scripts (`Scripts/queue.json`)',
+    '## Scripts (`Scripts/queue.json`)',
     '',
-    '- Each entry in `Scripts/queue.json` points to one textual script file (`.md`, `.txt`, `.srt`, `.vtt`, `.json`, `.csv`, `.rtf`).',
-    '- Scripts sharing the same non-null `linkGroupId` are **interlinked**: read them together as a connected series or multi-part narrative before writing or rendering.',
-    '- Scripts with `linkGroupId: null` are **independent**: treat each one as its own standalone video.',
-    '- Respect the ascending `order` field: complete `queued` and `in_progress` scripts in order, update each script status when finished, and save final `9:16` `.mp4` files to `Accounts/<AccountName>/Output/`.',
+    '- Each entry maps to one script file (`.md`, `.txt`, `.srt`, `.vtt`, `.json`, `.csv`, `.rtf`).',
+    '- Scripts sharing a non-null `linkGroupId` are interlinked; read them together before producing.',
+    '- Scripts with `linkGroupId: null` are standalone.',
+    '- Work through `queued` and `in_progress` scripts in ascending `order`, then update statuses when finished.',
     '',
-    '## Analyzing References (`References/<Name>_Ref.md`)',
+    '## Custom Instructions (`Instructions/INSTRUCTIONS.md`)',
     '',
-    'Every reference has a `processMode` (`extract` by default, or `simple`):',
+    '- Follow all enabled rules synced in `Accounts/<AccountName>/Instructions/INSTRUCTIONS.md`.',
     '',
-    '- **`extract` (Extract Elements)**: inspect the source frame by frame, fill `Accounts/<AccountName>/References/<Name>_Ref.md` (pacing, cuts, camera/zooms, transitions, typography, captions, color grade, BGM, SFX, editing style, and checklist), and separate every unique visual element (`character`, `sub_character`, `creature`, `object`, `background`, `visual_style` — foreground elements and backgrounds separated for reuse) into `Accounts/<AccountName>/Style/entities.json`.',
-    '- **`simple` (Simple Reference)**: write a concise editing and generation breakdown into `Accounts/<AccountName>/References/<Name>_Ref.md` (pacing, cuts, camera/zooms, transitions, typography, captions, color grade, BGM, SFX, editing style) and do NOT extract or modify `Accounts/<AccountName>/Style/entities.json`.',
+    '## Visual Style & References (`References/*_Ref.md`)',
     '',
-    '## Style Bible (`Style/entities.json`)',
+    '- Styles, colors, typography, characters, props, and backgrounds come from `Accounts/<AccountName>/References/*_Ref.md`.',
+    '- If no references define a look, create a cohesive visual style matching the script.',
+    '- Any style choice can be changed whenever the user asks.',
+    '- When analyzing a new reference, fill its `<Name>_Ref.md` completely: overview & hook, pacing/cuts, camera/zooms, transitions, timeline table, typography/captions, color grade/lighting, subjects/props, voice/BGM/SFX, reusable prompt rules, and checklist.',
     '',
-    'Allowed entity types: `character`, `sub_character`, `creature`, `object`, `background`, `visual_style`.',
+    '## Workflow',
     '',
-    '```json',
-    '[',
-    '  {',
-    '    "id": "ent_unique",',
-    '    "type": "character",',
-    '    "name": "Hero Name",',
-    '    "role": "Lead host",',
-    '    "colors": ["#0A0D10", "#4AF6A8"],',
-    '    "height": "1.75m athletic build",',
-    '    "face": "Expressive clean stylized face",',
-    '    "outfit": "Minimal charcoal hoodie",',
-    '    "details": "Key visual cues",',
-    '    "attributes": {},',
-    '    "sourceRef": "Vid_1",',
-    '    "enabled": true',
-    '  }',
-    ']',
-    '```',
-    '',
-    'Rules for `Style/entities.json`:',
-    '',
-    '- Extract characters, sub-characters, creatures/animals, vehicles/trees/props (`object`), environments (`background`), and overall look (`visual_style`).',
-    '- Never include `height` on `background` or `visual_style` entries.',
-    '- Always treat the latest `Style/entities.json` as source of truth: honor user renames, color edits, height/attribute edits, `enabled: false`, and deleted entries.',
-    '- Do not re-add entities the user deleted unless explicitly asked.',
-    '',
-    '## Active Workflow',
-    '',
-    '1. Read `Accounts/<AccountName>/GUIDE.md` and `account.json`.',
-    '2. Read `Scripts/queue.json` and complete `queued` / `in_progress` scripts in ascending order (reading linked `linkGroupId` scripts together).',
-    '3. Apply assigned `Skills/` and enabled entries from `Style/entities.json`.',
-    '4. Consult `References/*_Ref.md` honoring each reference `processMode` (`extract` vs `simple`).',
-    '5. Render each final `9:16` MP4 to `Accounts/<AccountName>/Output/` and update script status.',
+    '1. Read `Accounts/<AccountName>/GUIDE.md`, `account.json`, and `Instructions/INSTRUCTIONS.md`.',
+    '2. Read `Scripts/queue.json` and produce `queued` / `in_progress` scripts in ascending order.',
+    '3. Apply assigned `Skills/` and `References/*_Ref.md` (or craft a cohesive style when none apply).',
+    '4. Inspect any attached image paths included in the prompt.',
+    '5. Save final `9:16` MP4s to `Accounts/<AccountName>/Output/` and update script statuses.',
     '',
   ].join('\n')
 }
 
-function buildAccountGuide({ account, scripts = [], skills = [], references = [], entities = [] }) {
+function buildAccountGuide({ account, scripts = [], skills = [], references = [], instructions = [] }) {
   const voiceLine =
     account.voiceMode === 'custom' && account.voice
       ? `Custom (\`${account.voice}\`)`
-      : 'Let AI choose best voice for each script'
+      : 'AI-selected'
   const lines = [
     `# Account Guide: ${account.name}`,
     '',
-    'Relative workspace root: `../..` (see `../../GUIDE.md` for global rules).',
+    'Workspace root: `../..` (see `../../GUIDE.md`).',
     '',
-    '## Account Settings',
+    '## Settings',
     '',
     '| Setting | Value |',
     '| --- | --- |',
@@ -103,15 +78,28 @@ function buildAccountGuide({ account, scripts = [], skills = [], references = []
     `| Voice | ${voiceLine} |`,
     `| Output Folder | \`Accounts/${account.folderName}/Output/\` |`,
     '',
-    '## Folder Structure',
+    '## Folders',
     '',
-    '- `Scripts/` — ordered video queue (`queue.json`) + one script file per video',
-    '- `Skills/` — mirrored skills active for this account',
-    '- `References/` — videos, links, and companion `<Name>_Ref.md` breakdowns',
-    '- `Style/entities.json` — visual bible (characters, sub-characters, creatures, objects, backgrounds, visual styles)',
-    '- `Output/` — save all final rendered `.mp4` videos here',
+    '- `Scripts/` — ordered queue (`queue.json`) + script files',
+    '- `Instructions/` — custom instructions (`instructions.json`, synced `INSTRUCTIONS.md`)',
+    '- `Skills/` — mirrored skills for this account',
+    '- `References/` — links, videos, and companion `<Name>_Ref.md` breakdowns',
+    '- `Attachments/` — Create Video image attachments',
+    '- `Output/` — final rendered `.mp4` videos',
     '',
   ]
+
+  lines.push('## Custom Instructions (`Instructions/INSTRUCTIONS.md`)', '')
+  const enabledInstructions = instructions.filter((item) => item.enabled !== false)
+  if (enabledInstructions.length) {
+    for (const item of enabledInstructions) {
+      const snippet = item.content ? ` — ${item.content.replace(/\s+/g, ' ').trim()}` : ''
+      lines.push(`- ${item.emoji || '📌'} **${item.title}**${snippet}`)
+    }
+  } else {
+    lines.push('- No enabled custom instructions.')
+  }
+  lines.push('')
 
   lines.push('## Assigned Skills', '')
   if (skills.length) {
@@ -133,7 +121,7 @@ function buildAccountGuide({ account, scripts = [], skills = [], references = []
       lines.push(`| ${index + 1} | ${script.title} | \`${script.fileName}\` | ${script.status} | ${group} |`)
     })
     lines.push('')
-    lines.push('Complete `queued` / `in_progress` scripts in ascending order, reading interlinked scripts sharing a `linkGroupId` together, and save final `9:16` `.mp4` videos to `Accounts/' + account.folderName + '/Output/`.')
+    lines.push(`Complete \`queued\` / \`in_progress\` scripts in ascending order and save final \`9:16\` MP4s to \`Accounts/${account.folderName}/Output/\`.`)
   } else {
     lines.push('No scripts queued yet.')
   }
@@ -143,27 +131,18 @@ function buildAccountGuide({ account, scripts = [], skills = [], references = []
   if (references.length) {
     for (const ref of references) {
       const refFile = path.basename(ref.refMdPath || `${ref.slug}_Ref.md`)
-      const mode = ref.processMode === 'simple' ? 'simple' : 'extract'
-      lines.push(`- **${ref.name}** (${ref.kind}, ${mode}, ${ref.analysisStatus}) — \`References/${refFile}\``)
+      lines.push(`- **${ref.name}** (${ref.kind}, ${ref.analysisStatus}) — \`References/${refFile}\``)
     }
   } else {
     lines.push('No references added yet.')
   }
   lines.push('')
 
-  lines.push('## Style Bible (`Style/entities.json`)', '')
-  const enabledEntities = entities.filter((item) => item.enabled !== false)
-  if (enabledEntities.length) {
-    for (const entity of enabledEntities) {
-      const colors = Array.isArray(entity.colors) && entity.colors.length ? ` (${entity.colors.join(', ')})` : ''
-      lines.push(`- **${entity.name}** [\`${entity.type}\`]${colors}`)
-    }
-  } else {
-    lines.push('Empty — extract entities from references into `Style/entities.json` when requested.')
-  }
-  lines.push('')
-
   lines.push(
+    '## Visual Style',
+    '',
+    'Styles, colors, typography, characters, and backgrounds come from `References/*_Ref.md` (or create a cohesive look if none apply). Adjust them whenever the user asks.',
+    '',
     '## Delivery',
     '',
     `Save final \`9:16\` rendered videos to \`Accounts/${account.folderName}/Output/\`.`,

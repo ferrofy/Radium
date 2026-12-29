@@ -27,7 +27,7 @@ const RESERVED_WINDOWS_NAMES = new Set([
   'LPT9',
 ])
 
-const ACCOUNT_SUBDIRS = ['Scripts', 'Skills', 'References', 'Style', 'Output']
+const ACCOUNT_SUBDIRS = ['Scripts', 'Instructions', 'Skills', 'References', 'Attachments', 'Output']
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.mkv'])
 
 function resolvePaths(options = {}) {
@@ -187,9 +187,10 @@ function accountPaths(paths, folderName) {
     manifestFile: path.join(accountDir, 'account.json'),
     guideFile: path.join(accountDir, 'GUIDE.md'),
     scriptsDir: path.join(accountDir, 'Scripts'),
+    instructionsDir: path.join(accountDir, 'Instructions'),
     skillsDir: path.join(accountDir, 'Skills'),
     referencesDir: path.join(accountDir, 'References'),
-    styleDir: path.join(accountDir, 'Style'),
+    attachmentsDir: path.join(accountDir, 'Attachments'),
     outputDir: path.join(accountDir, 'Output'),
   }
 }

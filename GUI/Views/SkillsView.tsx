@@ -8,7 +8,6 @@ import {
   FolderPlus,
   Info,
   Plus,
-  Sparkles,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -142,7 +141,7 @@ export function SkillsView({
         <div className="vw-toolbar">
           <div className="vw-pills">
             <span className="rd-chip rd-chip-accent tabular">
-              {assignedCount} / {skills.length} assigned
+              ⚡ {assignedCount} / {skills.length} assigned
             </span>
           </div>
           <div className="vw-actions">
@@ -151,7 +150,7 @@ export function SkillsView({
               className="rd-btn"
               onClick={() => void handlePick('files')}
             >
-              <FileUp size={14} />
+              <FileUp size={14} aria-hidden="true" />
               Pick File
             </button>
             <button
@@ -159,7 +158,7 @@ export function SkillsView({
               className="rd-btn"
               onClick={() => void handlePick('folder')}
             >
-              <FolderPlus size={14} />
+              <FolderPlus size={14} aria-hidden="true" />
               Pick Folder
             </button>
             <button
@@ -172,7 +171,7 @@ export function SkillsView({
                 setCreateOpen(true);
               }}
             >
-              <Plus size={15} />
+              <Plus size={15} aria-hidden="true" />
               New Skill
             </button>
           </div>
@@ -180,14 +179,14 @@ export function SkillsView({
 
         <div className="vw-drop-bar">
           <div className="vw-drop-bar-left">
-            <UploadCloud size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <UploadCloud size={15} aria-hidden="true" style={{ color: 'var(--accent)', flexShrink: 0 }} />
             <span>Drop any skill .md file here</span>
           </div>
         </div>
 
         {skills.length === 0 ? (
           <EmptyState
-            icon={<Sparkles size={20} />}
+            icon={<span className="sk-empty-emoji" aria-hidden="true">⚡</span>}
             title="No skills available"
             actions={
               <button
@@ -195,7 +194,7 @@ export function SkillsView({
                 className="rd-btn rd-btn-primary"
                 onClick={() => setCreateOpen(true)}
               >
-                <Plus size={15} />
+                <Plus size={15} aria-hidden="true" />
                 New Skill
               </button>
             }
@@ -209,7 +208,7 @@ export function SkillsView({
               >
                 <div className="sk-card-top">
                   <span className={`sk-source sk-source-${skill.source}`}>
-                    {skill.source === 'builtin' ? 'Built-in' : 'Custom'}
+                    {skill.source === 'builtin' ? '✨ Built-in' : '📦 Custom'}
                   </span>
                 </div>
 
@@ -224,7 +223,7 @@ export function SkillsView({
                   aria-pressed={skill.assigned}
                   onClick={() => void handleToggleAssign(skill)}
                 >
-                  {skill.assigned ? <Check size={15} strokeWidth={2.5} /> : <Plus size={15} />}
+                  {skill.assigned ? <Check size={15} strokeWidth={2.5} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}
                   {skill.assigned ? 'Assigned' : 'Assign'}
                 </button>
 
@@ -235,7 +234,7 @@ export function SkillsView({
                       className="rd-btn rd-btn-sm"
                       onClick={() => void handleView(skill)}
                     >
-                      <Eye size={13} />
+                      <Eye size={13} aria-hidden="true" />
                       View
                     </button>
                     <button
@@ -245,7 +244,7 @@ export function SkillsView({
                       aria-label={`Info for ${skill.name}`}
                       onClick={() => setInfoSkill(skill)}
                     >
-                      <Info size={14} />
+                      <Info size={14} aria-hidden="true" />
                     </button>
                   </div>
 
@@ -257,7 +256,7 @@ export function SkillsView({
                       aria-label="Reveal in Explorer"
                       onClick={() => void radiumApi.revealFile(skill.skillMdPath || skill.folderPath)}
                     >
-                      <FolderOpen size={13} />
+                      <FolderOpen size={13} aria-hidden="true" />
                     </button>
                     {!skill.readonly && (
                       <button
@@ -267,7 +266,7 @@ export function SkillsView({
                         aria-label="Delete skill"
                         onClick={() => setDeleting(skill)}
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={13} aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -301,7 +300,7 @@ export function SkillsView({
                     void handleView(target);
                   }}
                 >
-                  <Eye size={14} />
+                  <Eye size={14} aria-hidden="true" />
                   View SKILL.md
                 </button>
               </>
@@ -343,7 +342,7 @@ export function SkillsView({
                     void radiumApi.revealFile(viewing.skill.skillMdPath || viewing.skill.folderPath)
                   }
                 >
-                  <FolderOpen size={14} />
+                  <FolderOpen size={14} aria-hidden="true" />
                   Reveal
                 </button>
                 <button
@@ -355,7 +354,7 @@ export function SkillsView({
                       .then(() => toast.success('Copied markdown'))
                   }
                 >
-                  <Copy size={14} />
+                  <Copy size={14} aria-hidden="true" />
                   Copy
                 </button>
               </>

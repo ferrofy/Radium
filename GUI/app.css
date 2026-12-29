@@ -52,6 +52,13 @@
   color: var(--text-primary);
 }
 
+.rd-boot-version {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .rd-boot-error {
   max-width: 420px;
   padding: 24px;

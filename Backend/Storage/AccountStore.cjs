@@ -156,17 +156,21 @@ function createAccountStore(paths, libraryStore, options = {}) {
     for (const sub of ACCOUNT_SUBDIRS) {
       ensureDir(path.join(dirs.accountDir, sub))
     }
-    const entitiesFile = path.join(dirs.styleDir, 'entities.json')
-    if (!fs.existsSync(entitiesFile)) {
-      writeJsonAtomic(entitiesFile, [])
-    }
     const queueFile = path.join(dirs.scriptsDir, 'queue.json')
     if (!fs.existsSync(queueFile)) {
       writeJsonAtomic(queueFile, { version: 2, updatedAt: new Date().toISOString(), scripts: [] })
     }
+    const instructionsFile = path.join(dirs.instructionsDir, 'instructions.json')
+    if (!fs.existsSync(instructionsFile)) {
+      writeJsonAtomic(instructionsFile, { version: 1, updatedAt: new Date().toISOString(), instructions: [] })
+    }
     const refsFile = path.join(dirs.referencesDir, 'references.json')
     if (!fs.existsSync(refsFile)) {
       writeJsonAtomic(refsFile, { version: 2, updatedAt: new Date().toISOString(), references: [] })
+    }
+    const attachmentsFile = path.join(dirs.attachmentsDir, 'attachments.json')
+    if (!fs.existsSync(attachmentsFile)) {
+      writeJsonAtomic(attachmentsFile, { version: 1, updatedAt: new Date().toISOString(), attachments: [] })
     }
     return dirs
   }
@@ -369,8 +373,8 @@ function createAccountStore(paths, libraryStore, options = {}) {
       assignedSkillIds: manifest.assignedSkillIds,
       outputCount: videos.length,
       scriptCount: counters.scriptCount ?? countQueueJson(dirs.scriptsDir),
+      instructionCount: counters.instructionCount ?? countInstructionsJson(dirs.instructionsDir),
       referenceCount: counters.referenceCount ?? countRefsJson(dirs.referencesDir),
-      entityCount: counters.entityCount ?? countEntitiesJson(dirs.styleDir),
       createdAt: manifest.createdAt,
       updatedAt: manifest.updatedAt,
     }
@@ -381,14 +385,14 @@ function createAccountStore(paths, libraryStore, options = {}) {
     return Array.isArray(raw?.scripts) ? raw.scripts.length : 0
   }
 
+  function countInstructionsJson(instructionsDir) {
+    const raw = readJsonSafe(path.join(instructionsDir, 'instructions.json'), null)
+    return Array.isArray(raw?.instructions) ? raw.instructions.length : 0
+  }
+
   function countRefsJson(refsDir) {
     const raw = readJsonSafe(path.join(refsDir, 'references.json'), null)
     return Array.isArray(raw?.references) ? raw.references.length : 0
-  }
-
-  function countEntitiesJson(styleDir) {
-    const raw = readJsonSafe(path.join(styleDir, 'entities.json'), null)
-    return Array.isArray(raw) ? raw.length : 0
   }
 
   function listAccounts() {
@@ -664,7 +668,7 @@ function createAccountStore(paths, libraryStore, options = {}) {
     const dstDirs = ensureAccountDirs(folderName)
     writeManifest(dstDirs, manifest)
     const srcDirs = accountPaths(paths, source.folderName)
-    for (const sub of ['Scripts', 'Skills', 'References', 'Style']) {
+    for (const sub of ['Scripts', 'Instructions', 'Skills', 'References']) {
       const srcSub = path.join(srcDirs.accountDir, sub)
       const dstSub = path.join(dstDirs.accountDir, sub)
       if (fs.existsSync(srcSub)) copyDirRecursive(srcSub, dstSub)

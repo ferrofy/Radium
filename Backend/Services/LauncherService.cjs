@@ -4,6 +4,8 @@ const { spawn, execFileSync } = require('node:child_process')
 const { assertInsideAny, assertNoSymlinkChain, isInside } = require('../Storage/paths.cjs')
 const { ensureDir, writeTextAtomic } = require('../Storage/fsAtomic.cjs')
 
+const CHATGPT_WEB_URL = 'https://chatgpt.com/'
+
 function firstExisting(candidates) {
   for (const candidate of candidates) {
     if (!candidate) continue
@@ -34,7 +36,6 @@ function findInPath(names) {
 
 function detectLaunchers() {
   const localAppData = process.env.LOCALAPPDATA || ''
-  const appData = process.env.APPDATA || ''
   const programFiles = process.env.ProgramFiles || 'C:\\Program Files'
   const systemRoot = process.env.SystemRoot || 'C:\\Windows'
 
@@ -57,23 +58,11 @@ function detectLaunchers() {
     findInPath(['agy.exe', 'agy.cmd', 'agy']),
   ])
 
-  const codexJs = firstExisting([
-    appData ? path.join(appData, 'npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js') : '',
-  ])
-  const codexCmd = firstExisting([
-    appData ? path.join(appData, 'npm', 'codex.cmd') : '',
-    findInPath(['codex.exe', 'codex.cmd', 'codex']),
-  ])
-  const codex = codexJs || codexCmd
-
-  const nodeExe = firstExisting([
-    path.join(programFiles, 'nodejs', 'node.exe'),
-    findInPath(['node.exe', 'node']),
-  ])
-
-  const wt = firstExisting([
-    localAppData ? path.join(localAppData, 'Microsoft', 'WindowsApps', 'wt.exe') : '',
-    findInPath(['wt.exe']),
+  const chatgpt = firstExisting([
+    localAppData ? path.join(localAppData, 'Programs', 'ChatGPT', 'ChatGPT.exe') : '',
+    localAppData ? path.join(localAppData, 'Microsoft', 'WindowsApps', 'ChatGPT.exe') : '',
+    path.join(programFiles, 'ChatGPT', 'ChatGPT.exe'),
+    findInPath(['ChatGPT.exe', 'chatgpt.exe']),
   ])
 
   const powershell = firstExisting([
@@ -98,20 +87,16 @@ function detectLaunchers() {
         path: agy,
         label: 'Antigravity CLI',
       },
-      codex: {
-        available: Boolean(codex),
-        path: codex,
-        label: 'Codex',
+      chatgpt: {
+        available: true,
+        path: chatgpt || CHATGPT_WEB_URL,
+        label: 'ChatGPT',
       },
     },
     internal: {
       antigravity,
       agy,
-      codex,
-      codexJs,
-      codexCmd,
-      nodeExe,
-      wt,
+      chatgpt,
       powershell,
       explorer,
     },
@@ -181,21 +166,29 @@ function copyText(text) {
   )
 }
 
-function buildAccountPrompt(account, scripts = [], focusScriptId = '') {
+function buildAccountPrompt(account, scripts = [], focusScriptId = '', options = {}) {
   const focus = focusScriptId ? scripts.find((item) => item.id === focusScriptId) : null
+  const includeInstructions = options.includeInstructions !== false
+  const instructions = Array.isArray(options.instructions)
+    ? options.instructions.filter((item) => item && item.enabled !== false)
+    : []
+  const attachments = Array.isArray(options.attachments) ? options.attachments : []
   const voiceLine =
     account.voiceMode === 'custom' && account.voice
       ? `custom voice \`${account.voice}\``
       : 'AI-selected voice (`voiceMode: "ai"`)'
-  const lines = [
-    `Read \`GUIDE.md\` and \`Accounts/${account.folderName}/GUIDE.md\`.`,
-    `Active account: **${account.name}** (\`Accounts/${account.folderName}/\`).`,
-    `Video contract: locked \`9:16\` aspect ratio, independent duration per script, ${voiceLine}, save final MP4s to \`Accounts/${account.folderName}/Output/\`.`,
+  const sections = [
+    [
+      `Read \`GUIDE.md\` and \`Accounts/${account.folderName}/GUIDE.md\`.`,
+      `Active account: **${account.name}** (\`Accounts/${account.folderName}/\`).`,
+      `Video contract: locked \`9:16\` aspect ratio, independent duration per script, ${voiceLine}, save final MP4s to \`Accounts/${account.folderName}/Output/\`.`,
+    ].join('\n\n'),
   ]
+
   if (focus) {
-    lines.push(
+    sections.push(
       `Focus script: \`Accounts/${account.folderName}/Scripts/${focus.fileName}\`${
-        focus.linkGroupId ? ` (interlinked group \`${focus.linkGroupId}\` — read all linked scripts together)` : ' (standalone)'
+        focus.linkGroupId ? ` (interlinked group \`${focus.linkGroupId}\` — read linked scripts together)` : ' (standalone)'
       }.`,
     )
   } else {
@@ -206,9 +199,7 @@ function buildAccountPrompt(account, scripts = [], focusScriptId = '') {
         const linkNote = item.linkGroupId ? `interlinked group \`${item.linkGroupId}\`` : 'standalone'
         return `${idx + 1}. ${item.title} — \`Accounts/${account.folderName}/Scripts/${item.fileName}\` [${item.status}, ${linkNote}]`
       })
-      lines.push(
-        `Complete video creation for these queued/in_progress scripts in ascending order:\n${queueLines.join('\n')}`,
-      )
+      sections.push(`Complete video creation for queued/in_progress scripts in ascending order:\n${queueLines.join('\n')}`)
       const pendingGroupIds = new Set(pending.map((item) => item.linkGroupId).filter(Boolean))
       if (pendingGroupIds.size) {
         const groupSummary = Array.from(pendingGroupIds)
@@ -217,46 +208,50 @@ function buildAccountPrompt(account, scripts = [], focusScriptId = '') {
             return `- \`${groupId}\`: ${members.join(', ')}`
           })
           .join('\n')
-        lines.push(`Interlinked script groups (read linked scripts together before producing):\n${groupSummary}`)
+        sections.push(`Interlinked script groups (read linked scripts together):\n${groupSummary}`)
       }
     } else {
-      lines.push(
-        `Check \`Accounts/${account.folderName}/Scripts/queue.json\` and complete queued/in_progress scripts in ascending order (read interlinked scripts sharing \`linkGroupId\` together).`,
+      sections.push(
+        `Check \`Accounts/${account.folderName}/Scripts/queue.json\` and complete queued/in_progress scripts in ascending order.`,
       )
     }
   }
-  lines.push(
-    `Honor assigned skills in \`Accounts/${account.folderName}/Skills/\`, references in \`Accounts/${account.folderName}/References/\` (respecting each reference's \`processMode\`: \`extract\` uses separated visual elements, \`simple\` is editing/style reference only without modifying \`Style/entities.json\`), and enabled entries in \`Accounts/${account.folderName}/Style/entities.json\`.`,
-    `Update script statuses in \`Accounts/${account.folderName}/Scripts/queue.json\` as finished and save final \`9:16\` MP4s to \`Accounts/${account.folderName}/Output/\`.`,
-  )
-  return lines.join('\n\n')
-}
 
-function writeCodexLauncherScript(paths, internal, account, promptFilePath) {
-  ensureDir(paths.launchersDir)
-  const scriptPath = path.join(paths.launchersDir, 'codex-launch.ps1')
-  const accountLabel = account ? account.name : 'Workspace'
-  const accountGuide = account
-    ? path.join(paths.accountsDir, account.folderName, 'GUIDE.md')
-    : path.join(paths.rootDir, 'GUIDE.md')
-  const lines = [
-    `Set-Location -LiteralPath ${psSingleQuote(paths.rootDir)}`,
-    'Write-Host "Radium Studio - Codex" -ForegroundColor Green',
-    `Write-Host ${psSingleQuote(`Workspace: ${paths.rootDir}`)}`,
-    `Write-Host ${psSingleQuote(`Account:   ${accountLabel}`)}`,
-    `Write-Host ${psSingleQuote(`Guide:     ${accountGuide}`)}`,
-  ]
-  if (promptFilePath) {
-    lines.push(`Write-Host ${psSingleQuote(`Prompt:    ${promptFilePath} (also copied to clipboard)`)}`)
+  if (includeInstructions) {
+    const instructionLines = [
+      '## Custom Instructions',
+      '',
+      `Source: \`Accounts/${account.folderName}/Instructions/INSTRUCTIONS.md\``,
+    ]
+    if (instructions.length) {
+      instructionLines.push('')
+      for (const item of instructions) {
+        const body = item.content ? `: ${item.content}` : ''
+        instructionLines.push(`- ${item.emoji || '📌'} **${item.title}**${body}`)
+      }
+    }
+    sections.push(instructionLines.join('\n'))
   }
-  lines.push('Write-Host ""')
-  if (internal.codexJs && internal.nodeExe) {
-    lines.push(`& ${psSingleQuote(internal.nodeExe)} ${psSingleQuote(internal.codexJs)}`)
-  } else {
-    lines.push(`& ${psSingleQuote(internal.codexCmd || internal.codex)}`)
+
+  if (attachments.length) {
+    const attLines = [
+      '## Attached Images',
+      '',
+      'Inspect and incorporate these reference images:',
+      '',
+      ...attachments.map(
+        (att, idx) => `${idx + 1}. \`${att.filePath}\` (${att.originalName || att.fileName})`,
+      ),
+    ]
+    sections.push(attLines.join('\n'))
   }
-  writeTextAtomic(scriptPath, lines.join('\r\n') + '\r\n')
-  return scriptPath
+
+  sections.push(
+    `Honor assigned skills in \`Accounts/${account.folderName}/Skills/\` and references in \`Accounts/${account.folderName}/References/*_Ref.md\`. Styles, colors, typography, characters, and backgrounds come from \`References/*_Ref.md\` (or create a cohesive look when none apply); adjust them if asked.`,
+    `Update script statuses in \`Accounts/${account.folderName}/Scripts/queue.json\` when done and save final \`9:16\` MP4s to \`Accounts/${account.folderName}/Output/\`.`,
+  )
+
+  return sections.join('\n\n')
 }
 
 function pickFilesNative({ title, filter, multi = true }) {
@@ -348,7 +343,7 @@ function createLauncherService({ paths }) {
         ? customPrompt.trim()
         : account
           ? buildAccountPrompt(account)
-          : `Read \`GUIDE.md\` in the workspace root.`
+          : 'Read `GUIDE.md` in the workspace root.'
     let promptCopied = false
     try {
       copyText(prompt)
@@ -368,53 +363,42 @@ function createLauncherService({ paths }) {
     }
   }
 
-  async function openCodex(account, customPrompt) {
+  async function openChatGPT(account, customPrompt) {
     const { internal } = detectLaunchers()
-    if (!internal.codex) {
-      throw Error('Codex CLI was not found on this computer.')
-    }
-    if (!internal.powershell) {
-      throw Error('PowerShell was not found on this computer.')
-    }
     const prompt =
       typeof customPrompt === 'string' && customPrompt.trim()
         ? customPrompt.trim()
         : account
           ? buildAccountPrompt(account)
-          : `Read \`GUIDE.md\` in the workspace root.`
+          : 'Read `GUIDE.md` in the workspace root.'
     let promptCopied = false
     try {
       copyText(prompt)
       promptCopied = true
     } catch {}
-    const promptFile = writePromptFile(prompt)
-    const psScript = writeCodexLauncherScript(paths, internal, account, promptFile)
-    const psArgs = ['-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psScript]
-    if (internal.wt) {
-      try {
-        await spawnDetachedStrict(
-          internal.wt,
-          ['-d', paths.rootDir, '--', internal.powershell, ...psArgs],
-          { cwd: paths.rootDir, windowsHide: false },
-        )
-      } catch {
-        await spawnDetachedStrict(internal.powershell, psArgs, {
-          cwd: paths.rootDir,
-          windowsHide: false,
-        })
-      }
-    } else {
-      await spawnDetachedStrict(internal.powershell, psArgs, {
+    writePromptFile(prompt)
+    if (internal.chatgpt) {
+      await spawnDetachedStrict(internal.chatgpt, [], {
         cwd: paths.rootDir,
         windowsHide: false,
       })
+      return {
+        launched: true,
+        promptCopied,
+        targetPath: internal.chatgpt,
+        prompt,
+        message: promptCopied ? 'Opened ChatGPT app and copied prompt' : 'Opened ChatGPT app',
+      }
     }
+    await spawnDetachedStrict('rundll32.exe', ['url.dll,FileProtocolHandler', CHATGPT_WEB_URL], {
+      windowsHide: false,
+    })
     return {
       launched: true,
       promptCopied,
-      targetPath: paths.rootDir,
+      targetPath: CHATGPT_WEB_URL,
       prompt,
-      message: promptCopied ? 'Opened Codex at workspace root and copied prompt' : 'Opened Codex at workspace root',
+      message: promptCopied ? 'Opened ChatGPT and copied prompt' : 'Opened ChatGPT',
     }
   }
 
@@ -455,7 +439,7 @@ function createLauncherService({ paths }) {
   return {
     getLaunchers,
     openAntigravity,
-    openCodex,
+    openChatGPT,
     openFolder,
     revealFile,
     openExternal,
@@ -467,6 +451,7 @@ function createLauncherService({ paths }) {
 }
 
 module.exports = {
+  CHATGPT_WEB_URL,
   createLauncherService,
   detectLaunchers,
   validateLocalTarget,

@@ -1,11 +1,14 @@
 import type {
   Account,
+  AgentProvider,
+  InstructionItem,
+  LaunchOptions,
   LaunchersMap,
+  NavView,
   OutputVideo,
   ReferenceItem,
   ScriptItem,
   Skill,
-  StyleEntity,
   ThemeMode,
 } from './types';
 
@@ -22,23 +25,26 @@ export interface AccountViewProps {
   account: Account;
   theme: ThemeMode;
   launchers: LaunchersMap;
+  defaultLauncher: AgentProvider;
   scripts: ScriptItem[];
+  instructions: InstructionItem[];
   skills: Skill[];
   references: ReferenceItem[];
-  entities: StyleEntity[];
   outputs: OutputVideo[];
   onRefreshAccount: () => Promise<void>;
   onRefreshScripts: () => Promise<void>;
+  onRefreshInstructions: () => Promise<void>;
   onRefreshSkills: () => Promise<void>;
   onRefreshReferences: () => Promise<void>;
-  onRefreshEntities: () => Promise<void>;
   onRefreshOutputs: () => Promise<void>;
   onAccountUpdated: (account: Account) => void;
   onAccountDeleted: (deletedId: string) => void;
   onAccountCreated: (account: Account) => void;
   onToggleTheme: () => void;
-  onOpenAntigravity: (prompt?: string) => Promise<void>;
-  onOpenCodex: (prompt?: string) => Promise<void>;
+  onChangeDefaultLauncher: (launcher: AgentProvider) => Promise<void>;
+  onNavigate: (view: NavView) => void;
+  onOpenAntigravity: (prompt?: string, options?: LaunchOptions) => Promise<void>;
+  onOpenChatGPT: (prompt?: string, options?: LaunchOptions) => Promise<void>;
 }
 
 export interface CreateAccountModalProps {

@@ -12,6 +12,7 @@ const DEFAULT_AVATARS = [
   'avatar-08.png',
 ]
 const VALID_THEMES = new Set(['dark', 'light'])
+const VALID_LAUNCHERS = new Set(['antigravity', 'chatgpt'])
 
 function listDefaultAvatars(paths) {
   for (const dir of [paths.avatarsDir, paths.distAvatarsDir]) {
@@ -35,13 +36,34 @@ function createSettingsStore(paths) {
     return {
       theme: VALID_THEMES.has(raw?.theme) ? raw.theme : 'dark',
       defaultAvatars: listDefaultAvatars(paths),
+      defaultLauncher: VALID_LAUNCHERS.has(raw?.defaultLauncher) ? raw.defaultLauncher : 'antigravity',
     }
   }
 
   function saveTheme(theme) {
+    const current = readJsonSafe(filePath, null)
     const nextTheme = VALID_THEMES.has(theme) ? theme : 'dark'
+    const nextLauncher = VALID_LAUNCHERS.has(current?.defaultLauncher)
+      ? current.defaultLauncher
+      : 'antigravity'
     writeJsonAtomic(filePath, {
       theme: nextTheme,
+      defaultLauncher: nextLauncher,
+      updatedAt: new Date().toISOString(),
+    })
+    return get()
+  }
+
+  function saveDefaultLauncher(launcher) {
+    const cleaned = String(launcher || '').trim().toLowerCase()
+    if (!VALID_LAUNCHERS.has(cleaned)) {
+      throw Error('Launcher must be "antigravity" or "chatgpt".')
+    }
+    const current = readJsonSafe(filePath, null)
+    const nextTheme = VALID_THEMES.has(current?.theme) ? current.theme : 'dark'
+    writeJsonAtomic(filePath, {
+      theme: nextTheme,
+      defaultLauncher: cleaned,
       updatedAt: new Date().toISOString(),
     })
     return get()
@@ -51,6 +73,7 @@ function createSettingsStore(paths) {
     filePath,
     get,
     saveTheme,
+    saveDefaultLauncher,
   }
 }
 

@@ -3,12 +3,12 @@ import {
   Film,
   Layers,
   LogOut,
-  Palette,
+  Pin,
   PlayCircle,
   Settings,
 } from 'lucide-react';
 import { getAvatarUrl } from '../Common/api';
-import { NAV_ITEMS } from '../Common/constants';
+import { APP_VERSION, NAV_ITEMS } from '../Common/constants';
 import { Logo } from '../Common/Logo';
 import type { Account, NavView } from '../Common/types';
 import './sidebar.css';
@@ -17,6 +17,7 @@ export interface SidebarProps {
   activeView: NavView;
   account: Account;
   scriptCount: number;
+  instructionCount: number;
   outputCount: number;
   onNavigate: (view: NavView) => void;
   onLogout: () => void;
@@ -24,9 +25,9 @@ export interface SidebarProps {
 
 const VIEW_ICONS: Record<NavView, typeof FileText> = {
   scripts: FileText,
+  instructions: Pin,
   skills: Layers,
   references: Film,
-  style: Palette,
   output: PlayCircle,
   settings: Settings,
 };
@@ -35,6 +36,7 @@ export function Sidebar({
   activeView,
   account,
   scriptCount,
+  instructionCount,
   outputCount,
   onNavigate,
   onLogout,
@@ -44,6 +46,7 @@ export function Sidebar({
       <div className="rd-sidebar-brand">
         <Logo size={24} />
         <span className="rd-sidebar-wordmark">Radium</span>
+        <span className="rd-sidebar-version">v{APP_VERSION}</span>
       </div>
 
       <div className="rd-sidebar-account" title={account.path}>
@@ -66,9 +69,11 @@ export function Sidebar({
           const count =
             item.id === 'scripts'
               ? scriptCount
-              : item.id === 'output'
-                ? outputCount
-                : null;
+              : item.id === 'instructions'
+                ? instructionCount
+                : item.id === 'output'
+                  ? outputCount
+                  : null;
           return (
             <button
               key={item.id}
@@ -80,7 +85,10 @@ export function Sidebar({
               <span className="rd-nav-icon">
                 <Icon size={16} strokeWidth={1.9} />
               </span>
-              <span>{item.label}</span>
+              <span className="rd-nav-label">{item.label}</span>
+              <span className="rd-nav-emoji" aria-hidden="true">
+                {item.emoji}
+              </span>
               {count !== null && count > 0 && (
                 <span className="rd-nav-count">{count}</span>
               )}

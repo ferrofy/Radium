@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ExternalLink,
-  Film,
   FolderOpen,
   Play,
   RefreshCw,
@@ -54,8 +53,7 @@ export function OutputView({
       <div className="vw-toolbar">
         <div className="vw-pills">
           <span className="rd-chip tabular">
-            <Film size={12} />
-            {outputs.length} {outputs.length === 1 ? 'video' : 'videos'}
+            🎥 {outputs.length} {outputs.length === 1 ? 'video' : 'videos'}
           </span>
         </div>
         <div className="vw-actions">
@@ -64,7 +62,7 @@ export function OutputView({
             className="rd-btn"
             onClick={() => void handleRefresh()}
           >
-            <RefreshCw size={14} className={refreshing ? 'spin' : undefined} />
+            <RefreshCw size={14} aria-hidden="true" className={refreshing ? 'spin' : undefined} />
             Refresh
           </button>
           <button
@@ -72,7 +70,7 @@ export function OutputView({
             className="rd-btn rd-btn-primary"
             onClick={() => void openOutputFolder()}
           >
-            <FolderOpen size={14} />
+            <FolderOpen size={14} aria-hidden="true" />
             Open Folder
           </button>
         </div>
@@ -80,8 +78,8 @@ export function OutputView({
 
       {outputs.length === 0 ? (
         <EmptyState
-          icon={<Film size={20} />}
-          title="No videos rendered yet"
+          icon={<span className="out-empty-emoji" aria-hidden="true">🎥</span>}
+          title="No videos yet"
           description={`Accounts/${account.folderName}/Output`}
           actions={
             <button
@@ -89,7 +87,7 @@ export function OutputView({
               className="rd-btn rd-btn-primary"
               onClick={() => void openOutputFolder()}
             >
-              <FolderOpen size={14} />
+              <FolderOpen size={14} aria-hidden="true" />
               Open Folder
             </button>
           }
@@ -117,7 +115,7 @@ export function OutputView({
                   {video.ext.replace('.', '')}
                 </span>
                 <span className="out-play-pill">
-                  <Play size={18} style={{ marginLeft: 2 }} />
+                  <Play size={18} aria-hidden="true" style={{ marginLeft: 2 }} />
                 </span>
               </button>
 
@@ -132,7 +130,7 @@ export function OutputView({
                     className="rd-btn rd-btn-sm"
                     onClick={() => setPlaying(video)}
                   >
-                    <Play size={12} />
+                    <Play size={12} aria-hidden="true" />
                     Play
                   </button>
                   <div style={{ display: 'flex', gap: 4 }}>
@@ -143,7 +141,7 @@ export function OutputView({
                       aria-label="Open externally"
                       onClick={() => void radiumApi.openExternal(video.filePath)}
                     >
-                      <ExternalLink size={13} />
+                      <ExternalLink size={13} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
@@ -152,7 +150,7 @@ export function OutputView({
                       aria-label="Reveal in Explorer"
                       onClick={() => void radiumApi.revealFile(video.filePath)}
                     >
-                      <FolderOpen size={13} />
+                      <FolderOpen size={13} aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -175,7 +173,7 @@ export function OutputView({
                 className="rd-btn"
                 onClick={() => void radiumApi.revealFile(playing.filePath)}
               >
-                <FolderOpen size={14} />
+                <FolderOpen size={14} aria-hidden="true" />
                 Reveal
               </button>
               <button
@@ -183,7 +181,7 @@ export function OutputView({
                 className="rd-btn rd-btn-primary"
                 onClick={() => void radiumApi.openExternal(playing.filePath)}
               >
-                <ExternalLink size={14} />
+                <ExternalLink size={14} aria-hidden="true" />
                 Open External
               </button>
             </>

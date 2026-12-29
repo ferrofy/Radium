@@ -84,7 +84,7 @@ export function CreateAccountModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="New Account"
+      title="✨ New Account"
       size="md"
       footer={
         <>
@@ -128,7 +128,7 @@ export function CreateAccountModal({
               disabled={uploading}
               onClick={() => void handlePickAvatar()}
             >
-              <Upload size={12} />
+              <Upload size={12} aria-hidden="true" />
               {uploading ? 'Uploading...' : 'Custom'}
             </button>
           </div>
@@ -174,7 +174,7 @@ export function CreateAccountModal({
                 setPassword('');
               }}
             >
-              <Lock size={11} />
+              <Lock size={11} aria-hidden="true" />
               {usePassword ? 'Enabled' : 'Optional'}
             </button>
           </div>

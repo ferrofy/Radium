@@ -5,7 +5,6 @@ import {
   Check,
   Copy,
   FilePlus2,
-  FileText,
   Film,
   FolderOpen,
   Link2,
@@ -24,7 +23,7 @@ import { EmptyState } from '../Common/EmptyState';
 import { MarkdownRenderer } from '../Common/MarkdownRenderer';
 import { Modal } from '../Common/Modal';
 import { useToast } from '../Common/Toast';
-import type { ScriptItem, ScriptStatus } from '../Common/types';
+import type { LaunchOptions, ScriptItem, ScriptStatus } from '../Common/types';
 import type { AccountViewProps } from '../Common/viewProps';
 import './views.css';
 import './scripts.css';
@@ -45,20 +44,23 @@ const NEXT_STATUS: Record<ScriptStatus, ScriptStatus> = {
 };
 
 const STATUS_LABEL: Record<ScriptStatus, string> = {
-  queued: 'Queued',
-  in_progress: 'In Progress',
-  done: 'Done',
+  queued: '⏳ Queued',
+  in_progress: '⚡ In Progress',
+  done: '✅ Done',
 };
 
 const SCRIPT_EXTS = ['.md', '.txt', '.srt', '.vtt', '.json', '.csv'];
 
 export function ScriptsView({
   account,
+  defaultLauncher,
   scripts,
+  instructions,
   onRefreshScripts,
   onRefreshAccount,
   onOpenAntigravity,
-  onOpenCodex,
+  onOpenChatGPT,
+  onNavigate,
 }: AccountViewProps) {
   const toast = useToast();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -79,11 +81,17 @@ export function ScriptsView({
   const [delBusy, setDelBusy] = useState(false);
 
   const [createVideoOpen, setCreateVideoOpen] = useState(false);
+  const [includeInstructions, setIncludeInstructions] = useState(true);
   const [launchingAgent, setLaunchingAgent] = useState(false);
 
   const ordered = useMemo(
     () => [...scripts].sort((a, b) => a.order - b.order),
     [scripts]
+  );
+
+  const enabledInstructionsCount = useMemo(
+    () => instructions.filter((item) => item.enabled).length,
+    [instructions]
   );
 
   const blocks = useMemo<RenderBlock[]>(() => {
@@ -280,16 +288,24 @@ export function ScriptsView({
     }
   };
 
-  const handleCreateVideo = async (agent: AgentProvider) => {
+  const handleCreateVideo = async (agent: AgentProvider, options?: LaunchOptions) => {
     if (launchingAgent) return;
     setLaunchingAgent(true);
+    const mergedOptions: LaunchOptions = {
+      includeInstructions: options?.includeInstructions ?? includeInstructions,
+      attachmentIds: options?.attachmentIds,
+    };
     try {
-      const { prompt } = await radiumApi.buildAccountPrompt(account.id);
+      const { prompt } = await radiumApi.buildAccountPrompt(
+        account.id,
+        undefined,
+        mergedOptions
+      );
       setCreateVideoOpen(false);
-      if (agent === 'codex') {
-        await onOpenCodex(prompt);
+      if (agent === 'chatgpt') {
+        await onOpenChatGPT(prompt, mergedOptions);
       } else {
-        await onOpenAntigravity(prompt);
+        await onOpenAntigravity(prompt, mergedOptions);
       }
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -329,7 +345,7 @@ export function ScriptsView({
         <button
           type="button"
           className={`sc-status-pill sc-status-${script.status}`}
-          title="Click to cycle status"
+          title="Cycle status"
           onClick={() => void handleCycleStatus(script)}
         >
           {STATUS_LABEL[script.status]}
@@ -343,7 +359,7 @@ export function ScriptsView({
             disabled={index === 0}
             onClick={() => void handleMove(index, -1)}
           >
-            <ArrowUp size={13} />
+            <ArrowUp size={13} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -352,7 +368,7 @@ export function ScriptsView({
             disabled={index === ordered.length - 1}
             onClick={() => void handleMove(index, 1)}
           >
-            <ArrowDown size={13} />
+            <ArrowDown size={13} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -360,7 +376,7 @@ export function ScriptsView({
             aria-label="Delete script"
             onClick={() => setDeleting(script)}
           >
-            <Trash2 size={13} />
+            <Trash2 size={13} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -376,8 +392,7 @@ export function ScriptsView({
         <div className="vw-toolbar">
           <div className="vw-pills">
             <span className="rd-chip tabular">
-              <FileText size={12} />
-              {ordered.length} {ordered.length === 1 ? 'video' : 'videos'}
+              📄 {ordered.length} {ordered.length === 1 ? 'script' : 'scripts'}
             </span>
           </div>
           <div className="vw-actions">
@@ -386,7 +401,7 @@ export function ScriptsView({
               className="rd-btn"
               onClick={() => void handlePickFiles()}
             >
-              <FilePlus2 size={14} />
+              <FilePlus2 size={14} aria-hidden="true" />
               Pick Files
             </button>
             <button
@@ -399,7 +414,7 @@ export function ScriptsView({
                 setCreateOpen(true);
               }}
             >
-              <Plus size={15} />
+              <Plus size={15} aria-hidden="true" />
               New Script
             </button>
             <button
@@ -408,7 +423,7 @@ export function ScriptsView({
               disabled={ordered.length === 0 || launchingAgent}
               onClick={() => setCreateVideoOpen(true)}
             >
-              <Film size={14} />
+              <Film size={14} aria-hidden="true" />
               Create Video
             </button>
           </div>
@@ -416,8 +431,8 @@ export function ScriptsView({
 
         <div className="vw-drop-bar">
           <div className="vw-drop-bar-left">
-            <UploadCloud size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-            <span>Drop any text file to queue a video</span>
+            <UploadCloud size={15} aria-hidden="true" style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <span>Drop any script file to queue a video</span>
           </div>
           <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             1 file = 1 video
@@ -434,7 +449,7 @@ export function ScriptsView({
                 disabled={selectedIds.length < 2}
                 onClick={() => void handleLinkSelected()}
               >
-                <Link2 size={13} />
+                <Link2 size={13} aria-hidden="true" />
                 Link Selected
               </button>
               {anySelectedLinked && (
@@ -443,7 +458,7 @@ export function ScriptsView({
                   className="rd-btn rd-btn-sm"
                   onClick={() => void handleUnlink(selectedIds)}
                 >
-                  <Unlink size={13} />
+                  <Unlink size={13} aria-hidden="true" />
                   Unlink
                 </button>
               )}
@@ -460,7 +475,7 @@ export function ScriptsView({
 
         {ordered.length === 0 ? (
           <EmptyState
-            icon={<FileText size={20} />}
+            icon={<span className="sc-empty-emoji" aria-hidden="true">📝</span>}
             title="No scripts queued"
             description="Drop script files or create one."
             actions={
@@ -474,7 +489,7 @@ export function ScriptsView({
                   setCreateOpen(true);
                 }}
               >
-                <Plus size={15} />
+                <Plus size={15} aria-hidden="true" />
                 New Script
               </button>
             }
@@ -497,9 +512,9 @@ export function ScriptsView({
                         className="rd-dot"
                         style={{ backgroundColor: block.color }}
                       />
-                      <span>Linked</span>
+                      <span>🔗 Linked</span>
                       <span className="sc-group-meta">
-                        {block.entries.length} scripts · read together
+                        {block.entries.length} scripts
                       </span>
                     </div>
                     <button
@@ -509,7 +524,7 @@ export function ScriptsView({
                         void handleUnlink(block.entries.map((e) => e.script.id))
                       }
                     >
-                      <Unlink size={12} />
+                      <Unlink size={12} aria-hidden="true" />
                       Unlink Group
                     </button>
                   </div>
@@ -552,7 +567,7 @@ export function ScriptsView({
                 <span className="rd-label">Title</span>
                 <input
                   className="rd-input"
-                  placeholder="Episode 01 — Hook & Story"
+                  placeholder="Episode 01 — Hook"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   autoFocus
@@ -577,7 +592,7 @@ export function ScriptsView({
               <span className="rd-label">Content</span>
               <textarea
                 className="rd-textarea mono sc-editor-area"
-                placeholder="Write script, narration, scenes, or paste notes..."
+                placeholder="Write narration, scenes, or notes..."
                 value={newContent}
                 onChange={(e) => setNewContent(e.target.value)}
               />
@@ -601,7 +616,7 @@ export function ScriptsView({
                       .then(() => toast.success('Path copied'))
                   }
                 >
-                  <Copy size={13} />
+                  <Copy size={13} aria-hidden="true" />
                   Path
                 </button>
                 <button
@@ -609,7 +624,7 @@ export function ScriptsView({
                   className="rd-btn"
                   onClick={() => void radiumApi.revealFile(activeScript.path)}
                 >
-                  <FolderOpen size={13} />
+                  <FolderOpen size={13} aria-hidden="true" />
                   Reveal
                 </button>
                 <button
@@ -617,7 +632,7 @@ export function ScriptsView({
                   className="rd-btn rd-btn-danger"
                   onClick={() => setDeleting(activeScript)}
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={13} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -681,14 +696,7 @@ export function ScriptsView({
                   onChange={(e) => setEditContent(e.target.value)}
                 />
               ) : (
-                <div
-                  style={{
-                    padding: '14px 16px',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-canvas)',
-                  }}
-                >
+                <div className="sc-preview-box">
                   <MarkdownRenderer content={editContent || '_Empty script_'} />
                 </div>
               )}
@@ -699,7 +707,7 @@ export function ScriptsView({
         <ConfirmDialog
           open={Boolean(deleting)}
           title={deleting ? `Delete "${deleting.title}"?` : 'Delete script?'}
-          description="Removes this script file from the account queue."
+          description="Removes this script file from the queue."
           confirmLabel="Delete"
           danger
           busy={delBusy}
@@ -714,7 +722,17 @@ export function ScriptsView({
           }}
           title="Create Video"
           busy={launchingAgent}
-          onSelect={(agent) => void handleCreateVideo(agent)}
+          accountId={account.id}
+          defaultAgent={defaultLauncher}
+          showAttachments
+          includeInstructions={includeInstructions}
+          onToggleIncludeInstructions={setIncludeInstructions}
+          instructionsCount={enabledInstructionsCount}
+          onJumpToInstructions={() => {
+            setCreateVideoOpen(false);
+            onNavigate('instructions');
+          }}
+          onSelect={(agent, options) => void handleCreateVideo(agent, options)}
         />
       </div>
     </DropZone>

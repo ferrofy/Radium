@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, Moon, Plus, Sun } from 'lucide-react';
 import { getAvatarUrl, getErrorMessage, radiumApi } from '../Common/api';
+import { APP_VERSION } from '../Common/constants';
 import { Logo } from '../Common/Logo';
 import { Modal } from '../Common/Modal';
 import type { Account } from '../Common/types';
@@ -67,13 +68,16 @@ export function LoginView({
         aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
         onClick={onToggleTheme}
       >
-        {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+        {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
       </button>
 
       <div className="lg-inner">
         <div className="lg-brand">
           <Logo size={52} animated />
-          <span className="lg-wordmark">Radium</span>
+          <div className="lg-wordmark-row">
+            <span className="lg-wordmark">Radium</span>
+            <span className="lg-version mono">v{APP_VERSION}</span>
+          </div>
           <h1 className="lg-title">Choose Account</h1>
         </div>
 
@@ -88,7 +92,7 @@ export function LoginView({
             >
               {acc.hasPassword && (
                 <span className="lg-lock-badge" aria-label="Password protected">
-                  <Lock size={12} />
+                  <Lock size={12} aria-hidden="true" />
                 </span>
               )}
               <div className="lg-avatar-wrap">
@@ -104,7 +108,7 @@ export function LoginView({
             onClick={() => setCreateOpen(true)}
           >
             <div className="lg-new-icon">
-              <Plus size={26} strokeWidth={1.7} />
+              <Plus size={26} strokeWidth={1.7} aria-hidden="true" />
             </div>
             <span className="lg-name">New Account</span>
           </button>
@@ -114,7 +118,7 @@ export function LoginView({
       <Modal
         open={Boolean(lockedAccount)}
         onClose={() => setLockedAccount(null)}
-        title="Unlock Account"
+        title="🔒 Unlock Account"
         size="sm"
         footer={
           <>

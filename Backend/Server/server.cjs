@@ -11,7 +11,8 @@ const { createLibraryStore } = require('../Storage/LibraryStore.cjs')
 const { createAccountStore } = require('../Storage/AccountStore.cjs')
 const { createScriptStore } = require('../Storage/ScriptStore.cjs')
 const { createReferenceStore } = require('../Storage/ReferenceStore.cjs')
-const { createStyleEntityStore } = require('../Storage/StyleEntityStore.cjs')
+const { createInstructionStore } = require('../Storage/InstructionStore.cjs')
+const { MAX_ATTACHMENT_BYTES, createAttachmentStore } = require('../Storage/AttachmentStore.cjs')
 const { createOutputScanner } = require('../Storage/OutputScanner.cjs')
 const { createGuideGenerator } = require('../Storage/GuideGenerator.cjs')
 const { createLauncherService } = require('../Services/LauncherService.cjs')
@@ -83,7 +84,7 @@ function readJsonBody(req) {
   })
 }
 
-function streamBodyToTempFile(req, extHint) {
+function streamBodyToTempFile(req, extHint, maxBytes = MAX_UPLOAD_BYTES) {
   return new Promise((resolve, reject) => {
     const tempDir = path.join(os.tmpdir(), 'radium-uploads')
     ensureDir(tempDir)
@@ -98,13 +99,16 @@ function streamBodyToTempFile(req, extHint) {
       } catch {}
       removePathSafe(tempPath)
     }
+    const limitLabel = maxBytes === MAX_ATTACHMENT_BYTES ? '20 MB' : '500 MB'
     req.on('data', (chunk) => {
+      if (failed) return
       total += chunk.length
-      if (total > MAX_UPLOAD_BYTES) {
+      if (total > maxBytes) {
         failed = true
+        req.unpipe(stream)
         cleanup()
-        reject(Error('Uploaded file exceeds 500 MB limit.'))
-        req.destroy()
+        req.resume()
+        reject(Error(`Uploaded file exceeds ${limitLabel} limit.`))
       }
     })
     stream.on('error', (err) => {
@@ -172,17 +176,19 @@ function createRadiumServer(options = {}) {
   const guideGenerator = createGuideGenerator(paths)
   let scriptStore
   let referenceStore
-  let entityStore
+  let instructionStore
+  let attachmentStore
   const accountStore = createAccountStore(paths, libraryStore, {
     getCounters: (manifest) => ({
       scriptCount: scriptStore ? scriptStore.countScripts(manifest) : 0,
+      instructionCount: instructionStore ? instructionStore.countInstructions(manifest) : 0,
       referenceCount: referenceStore ? referenceStore.countReferences(manifest) : 0,
-      entityCount: entityStore ? entityStore.countEntities(manifest) : 0,
     }),
   })
   scriptStore = createScriptStore(paths, accountStore)
   referenceStore = createReferenceStore(paths, accountStore)
-  entityStore = createStyleEntityStore(paths, accountStore)
+  instructionStore = createInstructionStore(paths, accountStore)
+  attachmentStore = createAttachmentStore(paths, accountStore)
   const outputScanner = createOutputScanner(paths, accountStore)
   const launcherService = createLauncherService({ paths })
 
@@ -192,11 +198,12 @@ function createRadiumServer(options = {}) {
       ? [accountStore.getRawAccount(accountId)].filter(Boolean)
       : accountStore.listRawAccounts()
     for (const acc of targets) {
+      instructionStore.syncInstructionsMd(acc)
       guideGenerator.writeAccountGuide(acc, {
         scripts: scriptStore.listScripts(acc.id),
         skills: libraryStore.listSkills(acc.assignedSkillIds).filter((skill) => skill.assigned),
         references: referenceStore.listReferences(acc.id),
-        entities: entityStore.listEntities(acc.id),
+        instructions: instructionStore.listInstructions(acc.id),
       })
     }
   }
@@ -245,9 +252,36 @@ function createRadiumServer(options = {}) {
     }
   }
 
+  function buildPromptForPayload(p, account) {
+    const includeInstructions = p.includeInstructions !== false
+    const instructions = includeInstructions ? instructionStore.listInstructions(account.id) : []
+    const attachments = Array.isArray(p.attachmentIds)
+      ? attachmentStore.getAttachmentsByIds(account.id, p.attachmentIds)
+      : []
+    return launcherService.buildAccountPrompt(
+      account,
+      scriptStore.listScripts(account.id),
+      p.focusScriptId || '',
+      {
+        instructions,
+        includeInstructions,
+        attachments,
+      },
+    )
+  }
+
+  function decodeRouteParam(segment) {
+    try {
+      return decodeURIComponent(segment)
+    } catch {
+      return segment
+    }
+  }
+
   const rpcHandlers = {
     getBootstrap: () => buildBootstrap(),
     saveTheme: (p) => settingsStore.saveTheme(p.theme),
+    saveDefaultLauncher: (p) => settingsStore.saveDefaultLauncher(mustString(p.launcher, 'Launcher')),
 
     listAccounts: () => accountStore.listAccounts(),
     createAccount: (p) => {
@@ -426,22 +460,11 @@ function createRadiumServer(options = {}) {
       const accountId = mustString(p.accountId, 'Account id')
       const created = referenceStore.addReferenceUrl(
         accountId,
-        mustString(p.name, 'Reference name'),
+        typeof p.name === 'string' ? p.name : '',
         mustString(p.url, 'Reference URL'),
-        p.processMode,
       )
       refreshGuides(accountId)
       return created
-    },
-    updateReferenceMode: (p) => {
-      const accountId = mustString(p.accountId, 'Account id')
-      const updated = referenceStore.updateReferenceMode(
-        accountId,
-        mustString(p.refId, 'Reference id'),
-        p.processMode,
-      )
-      refreshGuides(accountId)
-      return updated
     },
     pickAndAddReferenceVideos: (p) => {
       const accountId = mustString(p.accountId, 'Account id')
@@ -466,30 +489,8 @@ function createRadiumServer(options = {}) {
       prompt: referenceStore.buildReferenceAnalysisPrompt(
         mustString(p.accountId, 'Account id'),
         mustString(p.refId, 'Reference id'),
-        p.processMode,
       ),
     }),
-
-    listEntities: (p) => entityStore.listEntities(mustString(p.accountId, 'Account id')),
-    createEntity: (p) => {
-      const accountId = mustString(p.accountId, 'Account id')
-      const created = entityStore.createEntity(accountId, p)
-      refreshGuides(accountId)
-      return created
-    },
-    updateEntity: (p) => {
-      const accountId = mustString(p.accountId, 'Account id')
-      const updated = entityStore.updateEntity(accountId, mustString(p.entityId, 'Entity id'), p)
-      refreshGuides(accountId)
-      return updated
-    },
-    deleteEntity: (p) => {
-      const accountId = mustString(p.accountId, 'Account id')
-      const entityId = mustString(p.entityId, 'Entity id')
-      if (!entityStore.deleteEntity(accountId, entityId)) throw Error('Entity not found.')
-      refreshGuides(accountId)
-      return { deletedId: entityId }
-    },
 
     openAntigravity: async (p) => {
       const account = p.accountId ? accountStore.getRawAccount(p.accountId) : null
@@ -497,26 +498,25 @@ function createRadiumServer(options = {}) {
         typeof p.prompt === 'string' && p.prompt.trim()
           ? p.prompt
           : account
-            ? launcherService.buildAccountPrompt(account, scriptStore.listScripts(account.id))
+            ? buildPromptForPayload(p, account)
             : undefined
       return launcherService.openAntigravity(account, prompt)
     },
-    openCodex: async (p) => {
+    openChatGPT: async (p) => {
       const account = p.accountId ? accountStore.getRawAccount(p.accountId) : null
       const prompt =
         typeof p.prompt === 'string' && p.prompt.trim()
           ? p.prompt
           : account
-            ? launcherService.buildAccountPrompt(account, scriptStore.listScripts(account.id))
+            ? buildPromptForPayload(p, account)
             : undefined
-      return launcherService.openCodex(account, prompt)
+      return launcherService.openChatGPT(account, prompt)
     },
     buildAccountPrompt: (p) => {
       const accountId = mustString(p.accountId, 'Account id')
       const account = accountStore.getRawAccount(accountId)
       if (!account) throw Error('Account not found.')
-      const scripts = scriptStore.listScripts(accountId)
-      return { prompt: launcherService.buildAccountPrompt(account, scripts, p.focusScriptId || '') }
+      return { prompt: buildPromptForPayload(p, account) }
     },
 
     scanOutputs: (p) => outputScanner.scanOutputs(mustString(p.accountId, 'Account id')),
@@ -550,7 +550,15 @@ function createRadiumServer(options = {}) {
       req.headers['x-account-id'] || parsedUrl.searchParams.get('accountId') || '',
     ).trim()
 
-    const { tempPath } = await streamBodyToTempFile(req, path.extname(fileName))
+    const maxBytes = kind === 'attachment' ? MAX_ATTACHMENT_BYTES : MAX_UPLOAD_BYTES
+    const declaredLength = Number(req.headers['content-length'])
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      req.resume()
+      const limitLabel = maxBytes === MAX_ATTACHMENT_BYTES ? '20 MB' : '500 MB'
+      sendJson(res, 400, { error: `Uploaded file exceeds ${limitLabel} limit.` })
+      return
+    }
+    const { tempPath } = await streamBodyToTempFile(req, path.extname(fileName), maxBytes)
     try {
       if (kind === 'script') {
         const buffer = fs.readFileSync(tempPath)
@@ -570,16 +578,22 @@ function createRadiumServer(options = {}) {
         return
       }
       if (kind === 'reference') {
-        const rawMode = String(
-          req.headers['x-process-mode'] || parsedUrl.searchParams.get('processMode') || '',
-        ).trim()
         const created = referenceStore.addReferenceFromTempFile(
           mustString(accountId, 'Account id'),
           fileName,
           tempPath,
-          rawMode || undefined,
         )
         refreshGuides(accountId)
+        sendJson(res, 200, { data: created })
+        return
+      }
+      if (kind === 'attachment') {
+        const created = attachmentStore.addAttachmentFromTempFile(
+          mustString(accountId, 'Account id'),
+          fileName,
+          tempPath,
+          String(req.headers['content-type'] || ''),
+        )
         sendJson(res, 200, { data: created })
         return
       }
@@ -669,7 +683,7 @@ function createRadiumServer(options = {}) {
         return
       }
       if (pathname === '/api/ping' && req.method === 'GET') {
-        sendJson(res, 200, { app: 'radium', version: '2.0.0', port: serverPort, pid: process.pid })
+        sendJson(res, 200, { app: 'radium', version: '1.0.0', port: serverPort, pid: process.pid })
         return
       }
       if (pathname === '/api/heartbeat' && req.method === 'POST') {
@@ -691,6 +705,120 @@ function createRadiumServer(options = {}) {
           await handleUpload(req, res, parsedUrl)
         } catch (err) {
           sendJson(res, 400, { error: String(err?.message || err || 'Upload failed.') })
+        }
+        return
+      }
+      if (pathname === '/api/instructions') {
+        touchActivity()
+        try {
+          if (req.method === 'GET') {
+            const accountId = mustString(parsedUrl.searchParams.get('accountId'), 'Account id')
+            sendJson(res, 200, { data: instructionStore.listInstructions(accountId) })
+            return
+          }
+          if (req.method === 'POST') {
+            const payload = await readJsonBody(req)
+            const accountId = mustString(payload?.accountId, 'Account id')
+            const created = instructionStore.createInstruction(accountId, payload)
+            refreshGuides(accountId)
+            sendJson(res, 200, { data: created })
+            return
+          }
+          sendJson(res, 405, { error: 'Method not allowed.' })
+        } catch (err) {
+          sendJson(res, 400, { error: String(err?.message || err || 'Request failed.') })
+        }
+        return
+      }
+      if (pathname === '/api/instructions/reorder') {
+        touchActivity()
+        if (req.method !== 'PUT') {
+          sendJson(res, 405, { error: 'Method not allowed.' })
+          return
+        }
+        try {
+          const payload = await readJsonBody(req)
+          const accountId = mustString(payload?.accountId, 'Account id')
+          const list = instructionStore.reorderInstructions(accountId, payload?.orderedIds)
+          refreshGuides(accountId)
+          sendJson(res, 200, { data: list })
+        } catch (err) {
+          sendJson(res, 400, { error: String(err?.message || err || 'Request failed.') })
+        }
+        return
+      }
+      if (pathname.startsWith('/api/instructions/')) {
+        touchActivity()
+        const instructionId = decodeRouteParam(pathname.slice('/api/instructions/'.length))
+        try {
+          if (!instructionId || instructionId.includes('/')) {
+            sendJson(res, 404, { error: 'Instruction not found.' })
+            return
+          }
+          if (req.method === 'PUT') {
+            const payload = await readJsonBody(req)
+            const accountId = mustString(payload?.accountId, 'Account id')
+            const updated = instructionStore.updateInstruction(accountId, instructionId, payload)
+            if (!updated) {
+              sendJson(res, 404, { error: 'Instruction not found.' })
+              return
+            }
+            refreshGuides(accountId)
+            sendJson(res, 200, { data: updated })
+            return
+          }
+          if (req.method === 'DELETE') {
+            const accountId = mustString(parsedUrl.searchParams.get('accountId'), 'Account id')
+            const deleted = instructionStore.deleteInstruction(accountId, instructionId)
+            if (!deleted) {
+              sendJson(res, 404, { error: 'Instruction not found.' })
+              return
+            }
+            refreshGuides(accountId)
+            sendJson(res, 200, { data: { deletedId: instructionId } })
+            return
+          }
+          sendJson(res, 405, { error: 'Method not allowed.' })
+        } catch (err) {
+          sendJson(res, 400, { error: String(err?.message || err || 'Request failed.') })
+        }
+        return
+      }
+      if (pathname === '/api/launch-attachments') {
+        touchActivity()
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'Method not allowed.' })
+          return
+        }
+        try {
+          const accountId = mustString(parsedUrl.searchParams.get('accountId'), 'Account id')
+          sendJson(res, 200, { data: attachmentStore.listAttachments(accountId) })
+        } catch (err) {
+          sendJson(res, 400, { error: String(err?.message || err || 'Request failed.') })
+        }
+        return
+      }
+      if (pathname.startsWith('/api/launch-attachments/')) {
+        touchActivity()
+        const attachmentId = decodeRouteParam(pathname.slice('/api/launch-attachments/'.length))
+        if (req.method !== 'DELETE') {
+          sendJson(res, 405, { error: 'Method not allowed.' })
+          return
+        }
+        try {
+          if (!attachmentId || attachmentId.includes('/')) {
+            sendJson(res, 404, { error: 'Attachment not found.' })
+            return
+          }
+          const accountId = mustString(parsedUrl.searchParams.get('accountId'), 'Account id')
+          const deleted = attachmentStore.deleteAttachment(accountId, attachmentId)
+          if (!deleted) {
+            sendJson(res, 404, { error: 'Attachment not found.' })
+            return
+          }
+          sendJson(res, 200, { data: { deletedId: attachmentId } })
+        } catch (err) {
+          sendJson(res, 400, { error: String(err?.message || err || 'Request failed.') })
         }
         return
       }

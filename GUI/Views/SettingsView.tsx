@@ -4,7 +4,9 @@ import {
   Copy,
   FolderOpen,
   Lock,
+  MessageSquare,
   Moon,
+  Sparkles,
   Sun,
   Trash2,
   Unlock,
@@ -12,9 +14,13 @@ import {
 } from 'lucide-react';
 import { getAvatarUrl, getErrorMessage, radiumApi } from '../Common/api';
 import { ConfirmDialog } from '../Common/ConfirmDialog';
-import { ACCOUNT_ACCENTS, DEFAULT_AVATARS } from '../Common/constants';
+import {
+  ACCOUNT_ACCENTS,
+  APP_VERSION,
+  DEFAULT_AVATARS,
+} from '../Common/constants';
 import { useToast } from '../Common/Toast';
-import type { VoiceMode } from '../Common/types';
+import type { AgentProvider, VoiceMode } from '../Common/types';
 import type { AccountViewProps } from '../Common/viewProps';
 import { DuplicateAccountModal } from './AccountModals';
 import './views.css';
@@ -23,6 +29,9 @@ import './settings.css';
 export function SettingsView({
   account,
   theme,
+  launchers,
+  defaultLauncher,
+  onChangeDefaultLauncher,
   onToggleTheme,
   onAccountUpdated,
   onAccountDeleted,
@@ -36,6 +45,7 @@ export function SettingsView({
   const [customAccent, setCustomAccent] = useState(account.accent);
   const [voice, setVoice] = useState(account.voice);
   const [savingVoice, setSavingVoice] = useState(false);
+  const [savingLauncher, setSavingLauncher] = useState(false);
 
   const [pwdOpen, setPwdOpen] = useState(false);
   const [currentPwd, setCurrentPwd] = useState('');
@@ -117,6 +127,19 @@ export function SettingsView({
       onAccountUpdated(updated);
     } catch (err) {
       toast.error(getErrorMessage(err));
+    }
+  };
+
+  const handleLauncherChange = async (launcher: AgentProvider) => {
+    if (launcher === defaultLauncher || savingLauncher) return;
+    setSavingLauncher(true);
+    try {
+      await onChangeDefaultLauncher(launcher);
+      toast.success(launcher === 'chatgpt' ? 'Default: ChatGPT' : 'Default: Antigravity');
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setSavingLauncher(false);
     }
   };
 
@@ -211,7 +234,7 @@ export function SettingsView({
   return (
     <div className="vw-page set-page view-enter">
       <section className="set-card">
-        <h2 className="set-card-title">Account</h2>
+        <h2 className="set-card-title">👤 Account</h2>
 
         <div className="set-avatar-top">
           <div
@@ -233,7 +256,7 @@ export function SettingsView({
             disabled={uploadingAvatar}
             onClick={() => void handlePickAvatar()}
           >
-            <Upload size={13} />
+            <Upload size={13} aria-hidden="true" />
             {uploadingAvatar ? 'Uploading...' : 'Upload Image'}
           </button>
         </div>
@@ -267,7 +290,7 @@ export function SettingsView({
               className="rd-btn rd-btn-primary"
               disabled={savingName || !name.trim() || name.trim() === account.name}
             >
-              <Check size={14} />
+              <Check size={14} aria-hidden="true" />
               {savingName ? 'Saving...' : 'Save'}
             </button>
           </div>
@@ -304,7 +327,52 @@ export function SettingsView({
 
       <section className="set-card">
         <div className="set-row">
-          <h2 className="set-card-title">Appearance</h2>
+          <h2 className="set-card-title">🚀 Default Launcher</h2>
+          <span className="rd-chip mono">v{APP_VERSION}</span>
+        </div>
+
+        <div className="set-launcher-grid" role="group" aria-label="Default AI launcher">
+          <button
+            type="button"
+            className={`set-launcher-card ${defaultLauncher === 'antigravity' ? 'is-active' : ''}`}
+            aria-pressed={defaultLauncher === 'antigravity'}
+            disabled={savingLauncher}
+            onClick={() => void handleLauncherChange('antigravity')}
+          >
+            <span className="set-launcher-icon" aria-hidden="true">
+              <Sparkles size={17} />
+            </span>
+            <span className="set-launcher-meta">
+              <span className="set-launcher-name">Antigravity</span>
+              <span className="set-launcher-sub">
+                {launchers.antigravity?.available ? 'Ready' : 'Prompt copy'}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`set-launcher-card ${defaultLauncher === 'chatgpt' ? 'is-active' : ''}`}
+            aria-pressed={defaultLauncher === 'chatgpt'}
+            disabled={savingLauncher}
+            onClick={() => void handleLauncherChange('chatgpt')}
+          >
+            <span className="set-launcher-icon" aria-hidden="true">
+              <MessageSquare size={17} />
+            </span>
+            <span className="set-launcher-meta">
+              <span className="set-launcher-name">ChatGPT</span>
+              <span className="set-launcher-sub">
+                {launchers.chatgpt?.available ? 'Ready' : 'Web fallback'}
+              </span>
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section className="set-card">
+        <div className="set-row">
+          <h2 className="set-card-title">🎨 Appearance</h2>
           <div className="vw-segmented">
             <button
               type="button"
@@ -313,7 +381,7 @@ export function SettingsView({
                 if (theme !== 'dark') onToggleTheme();
               }}
             >
-              <Moon size={13} />
+              <Moon size={13} aria-hidden="true" />
               Dark
             </button>
             <button
@@ -323,7 +391,7 @@ export function SettingsView({
                 if (theme !== 'light') onToggleTheme();
               }}
             >
-              <Sun size={13} />
+              <Sun size={13} aria-hidden="true" />
               Light
             </button>
           </div>
@@ -333,9 +401,9 @@ export function SettingsView({
       <section className="set-card">
         <div className="set-row">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h2 className="set-card-title">Password</h2>
+            <h2 className="set-card-title">🔒 Password</h2>
             <span className={`rd-chip ${account.hasPassword ? 'rd-chip-accent' : ''}`}>
-              {account.hasPassword ? <Lock size={11} /> : <Unlock size={11} />}
+              {account.hasPassword ? <Lock size={11} aria-hidden="true" /> : <Unlock size={11} aria-hidden="true" />}
               {account.hasPassword ? 'Protected' : 'Off'}
             </span>
           </div>
@@ -398,12 +466,12 @@ export function SettingsView({
       </section>
 
       <section className="set-card">
-        <h2 className="set-card-title">Video Defaults</h2>
+        <h2 className="set-card-title">🎬 Video Defaults</h2>
 
         <div className="set-row">
           <span className="set-row-label">Format</span>
           <span className="set-locked-pill">
-            <Lock size={12} />
+            <Lock size={12} aria-hidden="true" />
             9:16 Locked
           </span>
         </div>
@@ -411,6 +479,11 @@ export function SettingsView({
         <div className="set-row">
           <span className="set-row-label">Duration</span>
           <span className="set-locked-pill">Independent</span>
+        </div>
+
+        <div className="set-row">
+          <span className="set-row-label">Look &amp; Style</span>
+          <span className="set-locked-pill">From References</span>
         </div>
 
         <div className="set-row">
@@ -449,14 +522,17 @@ export function SettingsView({
       </section>
 
       <section className="set-card">
-        <h2 className="set-card-title">Manage</h2>
+        <div className="set-row">
+          <h2 className="set-card-title">🗂️ Manage</h2>
+          <span className="set-version-note mono">Radium {APP_VERSION}</span>
+        </div>
         <div className="set-manage-row">
           <button
             type="button"
             className="rd-btn"
             onClick={() => void radiumApi.openFolder(account.path)}
           >
-            <FolderOpen size={14} />
+            <FolderOpen size={14} aria-hidden="true" />
             Open Folder
           </button>
           <button
@@ -464,7 +540,7 @@ export function SettingsView({
             className="rd-btn"
             onClick={() => setDupOpen(true)}
           >
-            <Copy size={14} />
+            <Copy size={14} aria-hidden="true" />
             Duplicate
           </button>
           <button
@@ -472,7 +548,7 @@ export function SettingsView({
             className="rd-btn rd-btn-danger"
             onClick={() => setDelOpen(true)}
           >
-            <Trash2 size={14} />
+            <Trash2 size={14} aria-hidden="true" />
             Delete Account
           </button>
         </div>

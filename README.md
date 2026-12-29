@@ -12,7 +12,7 @@
   <a href="https://github.com/ferrofy/Radium/actions/workflows/ci.yml">
     <img src="https://github.com/ferrofy/Radium/actions/workflows/ci.yml/badge.svg" alt="CI" />
   </a>
-  <img src="https://img.shields.io/badge/version-2.0.0-4AF6A8?labelColor=0B1113" alt="Version 2.0.0" />
+  <img src="https://img.shields.io/badge/version-1.0.0-4AF6A8?labelColor=0B1113" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/node-%3E%3D22.19.0-339933?labelColor=0B1113" alt="Node >= 22.19.0" />
   <img src="https://img.shields.io/badge/platform-Windows-0078D4?labelColor=0B1113" alt="Platform Windows" />
 </p>
@@ -21,10 +21,11 @@
 
 - **Multi-account workspaces** — Isolated folders per channel with custom avatar, accent color, voice mode, and optional `scrypt` password lock.
 - **Script queue & link groups** — Ordered queues supporting `.md`, `.txt`, `.srt`, `.vtt`, `.json`, `.csv`, and `.rtf`, with linked multi-part series.
+- **Custom instructions** — Per-account rules synced to `Instructions/INSTRUCTIONS.md`, `GUIDE.md`, and Create Video prompts.
 - **Skills library** — Bundles 6 HyperFrames video skills in `.agents/skills/` plus per-account custom skills.
-- **References & style bible** — Companion `*_Ref.md` breakdowns and structured `Style/entities.json` visual bibles.
+- **References** — Add links or videos to generate comprehensive `*_Ref.md` breakdowns. Styles, colors, typography, characters, and backgrounds come from references (or an AI-created cohesive look) and can be changed anytime.
 - **Local rendering pipeline** — Generates `9:16` vertical or `16:9` landscape videos with `edge-tts` narration, word-level subtitles, GSAP animation, and FFmpeg encoding.
-- **Loopback studio UI** — React 19 + Vite workspace served from `127.0.0.1:47821` with dark/light themes, video preview, and Antigravity / Codex launchers.
+- **Loopback studio UI** — React 19 + Vite workspace served from `127.0.0.1:47821` with dark/light themes, video preview, image attachments, and Antigravity / ChatGPT launchers.
 
 ## Requirements
 

@@ -9,10 +9,13 @@ const { createLibraryStore } = require('../Backend/Storage/LibraryStore.cjs')
 const { createAccountStore } = require('../Backend/Storage/AccountStore.cjs')
 const { createScriptStore } = require('../Backend/Storage/ScriptStore.cjs')
 const { createReferenceStore } = require('../Backend/Storage/ReferenceStore.cjs')
-const { createStyleEntityStore } = require('../Backend/Storage/StyleEntityStore.cjs')
+const { createInstructionStore } = require('../Backend/Storage/InstructionStore.cjs')
+const { MAX_ATTACHMENT_BYTES, createAttachmentStore } = require('../Backend/Storage/AttachmentStore.cjs')
+const { createSettingsStore } = require('../Backend/Storage/SettingsStore.cjs')
 const { createOutputScanner } = require('../Backend/Storage/OutputScanner.cjs')
 const { createGuideGenerator } = require('../Backend/Storage/GuideGenerator.cjs')
 const {
+  CHATGPT_WEB_URL,
   buildAccountPrompt,
   detectLaunchers,
   psSingleQuote,
@@ -30,7 +33,7 @@ const SIX_SKILLS = [
 ]
 
 function makeFixture() {
-  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'radium-v2-'))
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'radium-v1-'))
   for (const name of SIX_SKILLS) {
     const dir = path.join(rootDir, '.agents', 'skills', name)
     fs.mkdirSync(dir, { recursive: true })
@@ -43,22 +46,26 @@ function makeFixture() {
   fs.writeFileSync(path.join(rootDir, 'dist', 'index.html'), '<!doctype html><html></html>')
   fs.writeFileSync(path.join(rootDir, 'dist', 'avatars', 'avatar-01.png'), 'PNG_AVATAR')
   const paths = resolvePaths({ rootDir })
+  const settingsStore = createSettingsStore(paths)
   const libraryStore = createLibraryStore(paths)
   const accountStore = createAccountStore(paths, libraryStore)
   const scriptStore = createScriptStore(paths, accountStore)
   const referenceStore = createReferenceStore(paths, accountStore)
-  const entityStore = createStyleEntityStore(paths, accountStore)
+  const instructionStore = createInstructionStore(paths, accountStore)
+  const attachmentStore = createAttachmentStore(paths, accountStore)
   const outputScanner = createOutputScanner(paths, accountStore)
   const guideGenerator = createGuideGenerator(paths)
   const cleanup = () => fs.rmSync(rootDir, { recursive: true, force: true })
   return {
     rootDir,
     paths,
+    settingsStore,
     libraryStore,
     accountStore,
     scriptStore,
     referenceStore,
-    entityStore,
+    instructionStore,
+    attachmentStore,
     outputScanner,
     guideGenerator,
     cleanup,
@@ -95,7 +102,7 @@ test('sanitizeFolderName cleans invalid chars, reserved Windows names, and dots'
   assert.equal(sanitizeFolderName('   ', 'Fallback'), 'Fallback')
 })
 
-test('seeds three v2 accounts with 6 default skills, empty entities, and migrates v1 cleanly', () => {
+test('seeds accounts with Instructions and Attachments, no Style entities, and migrates legacy dirs', () => {
   const fx = makeFixture()
   try {
     const accounts = fx.accountStore.listAccounts()
@@ -106,13 +113,16 @@ test('seeds three v2 accounts with 6 default skills, empty entities, and migrate
       assert.equal(acc.voiceMode, 'ai')
       assert.equal(acc.hasPassword, false)
       assert.equal('passwordHash' in acc, false)
+      assert.equal('entityCount' in acc, false)
+      assert.equal(acc.instructionCount, 0)
       assert.equal(acc.assignedSkillIds.length, 6)
-      assert.equal(acc.entityCount, 0)
       assert.equal(fs.existsSync(path.join(acc.path, 'Scripts')), true)
+      assert.equal(fs.existsSync(path.join(acc.path, 'Instructions', 'instructions.json')), true)
       assert.equal(fs.existsSync(path.join(acc.path, 'Skills')), true)
       assert.equal(fs.existsSync(path.join(acc.path, 'References')), true)
-      assert.equal(fs.existsSync(path.join(acc.path, 'Style', 'entities.json')), true)
+      assert.equal(fs.existsSync(path.join(acc.path, 'Attachments', 'attachments.json')), true)
       assert.equal(fs.existsSync(path.join(acc.path, 'Output')), true)
+      assert.equal(fs.existsSync(path.join(acc.path, 'Style')), false)
     }
 
     const legacyDir = path.join(fx.paths.accountsDir, 'LegacyV1')
@@ -140,6 +150,21 @@ test('seeds three v2 accounts with 6 default skills, empty entities, and migrate
     const afterUnassign = fx.accountStore.getAccount(migrated.id)
     assert.equal(afterUnassign.assignedSkillIds.length, 5)
     assert.equal(afterUnassign.assignedSkillIds.includes('builtin:style-sampling'), false)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test('settings store defaults launcher to antigravity and validates chatgpt persistence', () => {
+  const fx = makeFixture()
+  try {
+    assert.equal(fx.settingsStore.get().defaultLauncher, 'antigravity')
+    const saved = fx.settingsStore.saveDefaultLauncher('chatgpt')
+    assert.equal(saved.defaultLauncher, 'chatgpt')
+    const themed = fx.settingsStore.saveTheme('light')
+    assert.equal(themed.theme, 'light')
+    assert.equal(themed.defaultLauncher, 'chatgpt')
+    assert.throws(() => fx.settingsStore.saveDefaultLauncher('invalid'), /antigravity|chatgpt/i)
   } finally {
     fx.cleanup()
   }
@@ -241,6 +266,51 @@ test('script queue supports reorder, link groups, singleton dissolution, and fil
   }
 })
 
+test('custom instructions support CRUD, reorder, toggle, and INSTRUCTIONS.md sync', () => {
+  const fx = makeFixture()
+  try {
+    const acc = fx.accountStore.createAccount({ name: 'RulesAcc' })
+    const i1 = fx.instructionStore.createInstruction(acc.id, {
+      title: 'Fast Hooks',
+      content: 'Open with movement in the first 2 seconds.',
+      emoji: '⚡',
+    })
+    const i2 = fx.instructionStore.createInstruction(acc.id, {
+      title: 'Mute BGM',
+      content: 'Keep music at -20dB under voice.',
+      emoji: '🎵',
+      enabled: false,
+    })
+    const mdPath = path.join(acc.path, 'Instructions', 'INSTRUCTIONS.md')
+    let mdText = fs.readFileSync(mdPath, 'utf8')
+    assert.equal(mdText.includes('Fast Hooks'), true)
+    assert.equal(mdText.includes('Mute BGM'), false)
+
+    const updated = fx.instructionStore.updateInstruction(acc.id, i2.id, {
+      enabled: true,
+      title: 'Duck BGM',
+    })
+    assert.equal(updated.enabled, true)
+    mdText = fs.readFileSync(mdPath, 'utf8')
+    assert.equal(mdText.includes('Duck BGM'), true)
+
+    const reordered = fx.instructionStore.reorderInstructions(acc.id, [i2.id, i1.id])
+    assert.deepEqual(
+      reordered.map((item) => item.id),
+      [i2.id, i1.id],
+    )
+
+    const dup = fx.accountStore.duplicateAccount(acc.id, 'RulesCopy')
+    assert.equal(fx.instructionStore.listInstructions(dup.id).length, 2)
+
+    assert.equal(fx.instructionStore.deleteInstruction(acc.id, i1.id), true)
+    assert.equal(fx.instructionStore.deleteInstruction(acc.id, 'missing'), false)
+    assert.equal(fx.instructionStore.listInstructions(acc.id).length, 1)
+  } finally {
+    fx.cleanup()
+  }
+})
+
 test('skills enrich 6 builtins with metadata and support custom skill lifecycle', () => {
   const fx = makeFixture()
   try {
@@ -268,96 +338,101 @@ test('skills enrich 6 builtins with metadata and support custom skill lifecycle'
   }
 })
 
-test('references auto-create _Ref.md, delete cleanly, and entities strip height from background/visual_style', () => {
+test('references auto-create comprehensive _Ref.md without processMode or Style entities', () => {
   const fx = makeFixture()
   try {
     const acc = fx.accountStore.createAccount({ name: 'Refs' })
     const refUrl = fx.referenceStore.addReferenceUrl(acc.id, 'Vid_1', 'https://youtube.com/watch?v=abc')
-    assert.equal(refUrl.processMode, 'extract')
+    assert.equal('processMode' in refUrl, false)
     assert.equal(fs.existsSync(refUrl.refMdPath), true)
     assert.equal(refUrl.refMdPath.endsWith('Vid_1_Ref.md'), true)
     assert.equal(refUrl.accepted, true)
-    assert.equal(fs.readFileSync(refUrl.refMdPath, 'utf8').includes('| Mode | Extract Elements |'), true)
 
-    const simpleUrl = fx.referenceStore.addReferenceUrl(acc.id, 'Vid_Simple', 'https://youtube.com/watch?v=xyz', 'simple')
-    assert.equal(simpleUrl.processMode, 'simple')
-    assert.equal(fs.readFileSync(simpleUrl.refMdPath, 'utf8').includes('| Mode | Simple Reference |'), true)
-    assert.equal(fs.readFileSync(simpleUrl.refMdPath, 'utf8').includes('Pending analysis'), true)
+    const md = fs.readFileSync(refUrl.refMdPath, 'utf8')
+    assert.equal(md.includes('| Mode |'), false)
+    assert.equal(md.includes('## Overview & Hook'), true)
+    assert.equal(md.includes('## Pacing, Rhythm & Cuts'), true)
+    assert.equal(md.includes('## Camera, Framing & Zooms'), true)
+    assert.equal(md.includes('## Transitions & Motion Graphics'), true)
+    assert.equal(md.includes('## Editing Style & Timeline Breakdown'), true)
+    assert.equal(md.includes('## Typography, Captions & Layout'), true)
+    assert.equal(md.includes('## Visual Look, Color Grade & Lighting'), true)
+    assert.equal(md.includes('## Characters, Subjects & Props'), true)
+    assert.equal(md.includes('## Audio (Voice, BGM & SFX)'), true)
+    assert.equal(md.includes('## Reusable Style Notes & Prompt Rules'), true)
+    assert.equal(md.includes('## Analysis Checklist'), true)
+
+    const autoNamed = fx.referenceStore.addReferenceUrl(acc.id, '', 'https://www.example.com/demo')
+    assert.equal(autoNamed.name, 'example.com')
 
     const saved = fx.referenceStore.saveReferenceMd(acc.id, refUrl.id, '# Reference Breakdown: Vid_1\n\nFast cuts.')
     assert.equal(saved.reference.analysisStatus, 'analyzed')
 
-    const extractPrompt = fx.referenceStore.buildReferenceAnalysisPrompt(acc.id, refUrl.id)
-    assert.equal(extractPrompt.includes('Vid_1_Ref.md'), true)
-    assert.equal(extractPrompt.includes('Style/entities.json'), true)
-    assert.equal(extractPrompt.includes('foreground elements and backgrounds separated'), true)
-
-    const simpleOverridePrompt = fx.referenceStore.buildReferenceAnalysisPrompt(acc.id, refUrl.id, 'simple')
-    assert.equal(simpleOverridePrompt.includes('Vid_1_Ref.md'), true)
-    assert.equal(simpleOverridePrompt.includes('Do NOT extract visual elements or modify'), true)
-    assert.equal(simpleOverridePrompt.includes('Style/entities.json'), true)
-
-    const storedSimplePrompt = fx.referenceStore.buildReferenceAnalysisPrompt(acc.id, simpleUrl.id)
-    assert.equal(storedSimplePrompt.includes('Do NOT extract visual elements or modify'), true)
-
-    const extractOverridePrompt = fx.referenceStore.buildReferenceAnalysisPrompt(acc.id, simpleUrl.id, 'extract')
-    assert.equal(extractOverridePrompt.includes('frame by frame'), true)
-    assert.equal(extractOverridePrompt.includes('Separate all unique visual elements'), true)
-
-    const updatedRef = fx.referenceStore.updateReferenceMode(acc.id, refUrl.id, 'simple')
-    assert.equal(updatedRef.processMode, 'simple')
-    assert.equal(fx.referenceStore.listReferences(acc.id).find((r) => r.id === refUrl.id).processMode, 'simple')
-    assert.throws(() => fx.referenceStore.updateReferenceMode(acc.id, refUrl.id, 'invalid'), /invalid process mode/i)
+    const prompt = fx.referenceStore.buildReferenceAnalysisPrompt(acc.id, refUrl.id)
+    assert.equal(prompt.includes('Vid_1_Ref.md'), true)
+    assert.equal(prompt.includes('entities.json'), false)
+    assert.equal(prompt.includes('processMode'), false)
 
     const indexPath = path.join(acc.path, 'References', 'references.json')
     const rawMeta = JSON.parse(fs.readFileSync(indexPath, 'utf8'))
-    const legacyRecord = rawMeta.references.find((r) => r.id === refUrl.id)
-    delete legacyRecord.processMode
+    rawMeta.references[0].processMode = 'simple'
     fs.writeFileSync(indexPath, JSON.stringify(rawMeta))
-    assert.equal(fx.referenceStore.listReferences(acc.id).find((r) => r.id === refUrl.id).processMode, 'extract')
+    const reloaded = fx.referenceStore.listReferences(acc.id).find((r) => r.id === rawMeta.references[0].id)
+    assert.equal('processMode' in reloaded, false)
 
     const mediaSrc = path.join(fx.rootDir, 'clip.mp4')
     fs.writeFileSync(mediaSrc, 'MP4_CONTENT')
-    const refVid = fx.referenceStore.addReferenceFile(acc.id, mediaSrc, 'ClipA', '', 'simple')
-    assert.equal(refVid.processMode, 'simple')
+    const refVid = fx.referenceStore.addReferenceFile(acc.id, mediaSrc, 'ClipA')
     assert.equal(fs.existsSync(refVid.mediaPath), true)
     assert.equal(fs.existsSync(refVid.refMdPath), true)
-
     assert.equal(fx.referenceStore.deleteReference(acc.id, refVid.id), true)
     assert.equal(fs.existsSync(refVid.mediaPath), false)
     assert.equal(fs.existsSync(refVid.refMdPath), false)
-
-    assert.equal(fx.entityStore.listEntities(acc.id).length, 0)
-    const hero = fx.entityStore.createEntity(acc.id, {
-      type: 'character',
-      name: 'Nova',
-      height: '1.7m',
-      colors: ['#4af6a8'],
-      attributes: { voice: 'calm' },
-    })
-    assert.equal(hero.height, '1.7m')
-
-    const bg = fx.entityStore.createEntity(acc.id, {
-      type: 'background',
-      name: 'Obsidian Room',
-      height: 'should-be-stripped',
-      setting: 'Minimal studio',
-    })
-    assert.equal('height' in bg, false)
-
-    const vs = fx.entityStore.createEntity(acc.id, {
-      type: 'visual_style',
-      name: 'Clean Noir',
-      height: 'strip-me',
-      mood: 'Sharp',
-    })
-    assert.equal('height' in vs, false)
   } finally {
     fx.cleanup()
   }
 })
 
-test('GUIDE.md generation contains no personal absolute paths and launcher helpers validate safely', () => {
+test('attachment store validates extension, MIME, size, and safe filenames', () => {
+  const fx = makeFixture()
+  try {
+    const acc = fx.accountStore.createAccount({ name: 'AttachAcc' })
+    const imgSrc = path.join(fx.rootDir, 'hero.png')
+    fs.writeFileSync(imgSrc, 'PNG_DATA')
+    const added = fx.attachmentStore.addAttachmentFromTempFile(acc.id, '../My Hero!.png', imgSrc, 'image/png')
+    assert.equal(added.fileName.startsWith('att_'), true)
+    assert.equal(added.fileName.endsWith('.png'), true)
+    assert.equal(added.fileName.includes('..'), false)
+    assert.equal(added.mimeType, 'image/png')
+    assert.equal(fs.existsSync(added.filePath), true)
+
+    assert.throws(
+      () => fx.attachmentStore.addAttachmentFromTempFile(acc.id, 'bad.exe', imgSrc, 'image/png'),
+      /PNG, JPG, JPEG, WEBP, and GIF/i,
+    )
+    assert.throws(
+      () => fx.attachmentStore.addAttachmentFromTempFile(acc.id, 'bad.png', imgSrc, 'text/html'),
+      /MIME/i,
+    )
+
+    const emptySrc = path.join(fx.rootDir, 'empty.png')
+    fs.writeFileSync(emptySrc, '')
+    assert.throws(
+      () => fx.attachmentStore.addAttachmentFromTempFile(acc.id, 'empty.png', emptySrc, 'image/png'),
+      /empty/i,
+    )
+
+    const list = fx.attachmentStore.listAttachments(acc.id)
+    assert.equal(list.length, 1)
+    assert.equal(fx.attachmentStore.deleteAttachment(acc.id, added.id), true)
+    assert.equal(fs.existsSync(added.filePath), false)
+    assert.equal(fx.attachmentStore.listAttachments(acc.id).length, 0)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test('GUIDE.md and launch prompt include instructions, attachments, References style rule, and ChatGPT', () => {
   const fx = makeFixture()
   try {
     const acc = fx.accountStore.createAccount({ name: 'GuideAcc' })
@@ -368,55 +443,91 @@ test('GUIDE.md generation contains no personal absolute paths and launcher helpe
     fx.scriptStore.updateScript(acc.id, s2.id, { status: 'in_progress' })
     fx.scriptStore.updateScript(acc.id, s3.id, { status: 'done' })
     const queueScripts = fx.scriptStore.listScripts(acc.id)
-    const refExtract = fx.referenceStore.addReferenceUrl(acc.id, 'StyleRef', 'https://example.com/a', 'extract')
-    const refSimple = fx.referenceStore.addReferenceUrl(acc.id, 'PaceRef', 'https://example.com/b', 'simple')
+    const refUrl = fx.referenceStore.addReferenceUrl(acc.id, 'StyleRef', 'https://example.com/a')
+    const ins = fx.instructionStore.createInstruction(acc.id, {
+      title: 'Bold Captions',
+      content: 'Use high-contrast subtitles.',
+      emoji: '💬',
+    })
+    const disabledIns = fx.instructionStore.createInstruction(acc.id, {
+      title: 'Skip Me',
+      content: 'Disabled rule.',
+      enabled: false,
+    })
+    const imgSrc = path.join(fx.rootDir, 'frame.jpg')
+    fs.writeFileSync(imgSrc, 'JPG_BYTES')
+    const att = fx.attachmentStore.addAttachmentFromTempFile(acc.id, 'frame.jpg', imgSrc, 'image/jpeg')
+
     const wsGuide = fx.guideGenerator.writeWorkspaceGuide()
     const accGuide = fx.guideGenerator.writeAccountGuide(acc, {
       scripts: queueScripts,
       skills: [],
-      references: [refExtract, refSimple],
-      entities: [],
+      references: [refUrl],
+      instructions: [ins, disabledIns],
     })
     const wsText = fs.readFileSync(wsGuide, 'utf8')
     const accText = fs.readFileSync(accGuide, 'utf8')
     assert.equal(/Users\\|[A-Z]:\\/i.test(wsText), false)
     assert.equal(/Users\\|[A-Z]:\\/i.test(accText), false)
-    assert.equal(wsText.includes('9:16'), true)
-    assert.equal(wsText.includes('extract'), true)
-    assert.equal(wsText.includes('simple'), true)
+    assert.equal(wsText.includes('entities.json'), false)
+    assert.equal(wsText.includes('processMode'), false)
+    assert.equal(wsText.includes('References/*_Ref.md'), true)
+    assert.equal(wsText.includes('Instructions/INSTRUCTIONS.md'), true)
     assert.equal(accText.includes('Accounts/GuideAcc/Output/'), true)
-    assert.equal(accText.includes('(url, extract, pending)'), true)
-    assert.equal(accText.includes('(url, simple, pending)'), true)
+    assert.equal(accText.includes('(url, pending)'), true)
+    assert.equal(accText.includes('Bold Captions'), true)
+    assert.equal(accText.includes('Skip Me'), false)
 
     assert.equal(psSingleQuote("it's ok"), "'it''s ok'")
-    const queuePrompt = buildAccountPrompt(acc, queueScripts)
-    assert.equal(queuePrompt.includes('GUIDE.md'), true)
-    assert.equal(queuePrompt.includes('Part A'), true)
-    assert.equal(queuePrompt.includes('Part B'), true)
-    assert.equal(queuePrompt.includes('Done Item'), false)
-    assert.equal(queuePrompt.indexOf('Part A') < queuePrompt.indexOf('Part B'), true)
-    assert.equal(queuePrompt.includes('Interlinked script groups'), true)
-    assert.equal(queuePrompt.includes('processMode'), true)
-    assert.equal(queuePrompt.includes('Accounts/GuideAcc/Output/'), true)
-    assert.equal(queuePrompt.includes('9:16'), true)
-    assert.equal(buildAccountPrompt(acc).includes('GUIDE.md'), true)
+    const promptWithAll = buildAccountPrompt(acc, queueScripts, '', {
+      instructions: [ins, disabledIns],
+      includeInstructions: true,
+      attachments: [att],
+    })
+    assert.equal(promptWithAll.includes('GUIDE.md'), true)
+    assert.equal(promptWithAll.includes('Part A'), true)
+    assert.equal(promptWithAll.includes('Part B'), true)
+    assert.equal(promptWithAll.includes('Done Item'), false)
+    assert.equal(promptWithAll.includes('Interlinked script groups'), true)
+    assert.equal(promptWithAll.includes('## Custom Instructions'), true)
+    assert.equal(promptWithAll.includes('Bold Captions'), true)
+    assert.equal(promptWithAll.includes('Skip Me'), false)
+    assert.equal(promptWithAll.includes('## Attached Images'), true)
+    assert.equal(promptWithAll.includes(att.filePath), true)
+    assert.equal(promptWithAll.includes('References/*_Ref.md'), true)
+    assert.equal(promptWithAll.includes('entities.json'), false)
+    assert.equal(promptWithAll.includes('Accounts/GuideAcc/Output/'), true)
+
+    const promptNoIns = buildAccountPrompt(acc, queueScripts, '', {
+      instructions: [ins],
+      includeInstructions: false,
+      attachments: [],
+    })
+    assert.equal(promptNoIns.includes('## Custom Instructions'), false)
+    assert.equal(promptNoIns.includes('## Attached Images'), false)
+
     assert.throws(() => validateLocalTarget(fx.paths, os.tmpdir(), true), /outside allowed/i)
     const launchers = detectLaunchers().publicMap
     assert.equal(typeof launchers.antigravity.available, 'boolean')
-    assert.equal(typeof launchers.codex.available, 'boolean')
+    assert.equal(launchers.chatgpt.available, true)
+    assert.equal(launchers.chatgpt.label, 'ChatGPT')
+    assert.equal(Boolean(launchers.chatgpt.path || CHATGPT_WEB_URL), true)
+    assert.equal('codex' in launchers, false)
   } finally {
     fx.cleanup()
   }
 })
 
-test('loopback HTTP server serves RPC, Range 206 media, uploads, avatars, and blocks cross-origin/traversal', async () => {
+test('loopback HTTP server serves v1.0.0, instructions CRUD, attachments, prompt builder, and removes old routes', async () => {
   const fx = makeFixture()
   const instance = createRadiumServer({ rootDir: fx.rootDir, autoExit: false })
   try {
     const { port } = await instance.listen(0)
     const ping = await httpRequest({ port, reqPath: '/api/ping' })
     assert.equal(ping.status, 200)
-    assert.equal(JSON.parse(ping.body).app, 'radium')
+    const pingJson = JSON.parse(ping.body)
+    assert.equal(pingJson.app, 'radium')
+    assert.equal(pingJson.version, '1.0.0')
 
     const crossOrigin = await httpRequest({
       port,
@@ -434,6 +545,24 @@ test('loopback HTTP server serves RPC, Range 206 media, uploads, avatars, and bl
     })
     assert.equal(badHost.status, 403)
 
+    for (const removed of [
+      '/api/listEntities',
+      '/api/createEntity',
+      '/api/updateEntity',
+      '/api/deleteEntity',
+      '/api/updateReferenceMode',
+      '/api/openCodex',
+    ]) {
+      const removedRes = await httpRequest({
+        port,
+        method: 'POST',
+        reqPath: removed,
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      assert.equal(removedRes.status, 404, `Expected 404 for ${removed}`)
+    }
+
     const createRes = await httpRequest({
       port,
       method: 'POST',
@@ -443,6 +572,210 @@ test('loopback HTTP server serves RPC, Range 206 media, uploads, avatars, and bl
     })
     assert.equal(createRes.status, 200)
     const createdAcc = JSON.parse(createRes.body).data
+    assert.equal('entityCount' in createdAcc, false)
+
+    const launcherRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/saveDefaultLauncher',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ launcher: 'chatgpt' }),
+    })
+    assert.equal(launcherRes.status, 200)
+    assert.equal(JSON.parse(launcherRes.body).data.defaultLauncher, 'chatgpt')
+
+    const insCreate1 = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/instructions',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accountId: createdAcc.id,
+        title: 'Rule One',
+        content: 'Keep pacing snappy.',
+        emoji: '🔥',
+      }),
+    })
+    assert.equal(insCreate1.status, 200)
+    const ins1 = JSON.parse(insCreate1.body).data
+
+    const insCreate2 = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/instructions',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accountId: createdAcc.id,
+        title: 'Rule Two',
+        content: 'Subtitles centered.',
+      }),
+    })
+    assert.equal(insCreate2.status, 200)
+    const ins2 = JSON.parse(insCreate2.body).data
+
+    const insReorder = await httpRequest({
+      port,
+      method: 'PUT',
+      reqPath: '/api/instructions/reorder',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: createdAcc.id, orderedIds: [ins2.id, ins1.id] }),
+    })
+    assert.equal(insReorder.status, 200)
+    assert.deepEqual(
+      JSON.parse(insReorder.body).data.map((item) => item.id),
+      [ins2.id, ins1.id],
+    )
+
+    const insUpdate = await httpRequest({
+      port,
+      method: 'PUT',
+      reqPath: `/api/instructions/${ins2.id}`,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: createdAcc.id, enabled: false }),
+    })
+    assert.equal(insUpdate.status, 200)
+    assert.equal(JSON.parse(insUpdate.body).data.enabled, false)
+
+    const insList = await httpRequest({
+      port,
+      reqPath: `/api/instructions?accountId=${createdAcc.id}`,
+    })
+    assert.equal(insList.status, 200)
+    assert.equal(JSON.parse(insList.body).data.length, 2)
+
+    const insMissing = await httpRequest({
+      port,
+      method: 'PUT',
+      reqPath: '/api/instructions/nope',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: createdAcc.id, title: 'X' }),
+    })
+    assert.equal(insMissing.status, 404)
+
+    const attUpload = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: `/api/upload?kind=attachment&accountId=${createdAcc.id}&name=ref-frame.png`,
+      headers: {
+        'X-Kind': 'attachment',
+        'X-File-Name': encodeURIComponent('ref-frame.png'),
+        'X-Account-Id': createdAcc.id,
+        'Content-Type': 'image/png',
+      },
+      body: 'PNG_BYTES',
+    })
+    assert.equal(attUpload.status, 200)
+    const att = JSON.parse(attUpload.body).data
+    assert.equal(att.mimeType, 'image/png')
+
+    const attBadExt = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: `/api/upload?kind=attachment&accountId=${createdAcc.id}&name=script.txt`,
+      headers: {
+        'X-Kind': 'attachment',
+        'X-File-Name': 'script.txt',
+        'X-Account-Id': createdAcc.id,
+        'Content-Type': 'text/plain',
+      },
+      body: 'TXT',
+    })
+    assert.equal(attBadExt.status, 400)
+
+    const attTooBig = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: `/api/upload?kind=attachment&accountId=${createdAcc.id}&name=huge.png`,
+      headers: {
+        'X-Kind': 'attachment',
+        'X-File-Name': 'huge.png',
+        'X-Account-Id': createdAcc.id,
+        'Content-Type': 'image/png',
+      },
+      body: Buffer.alloc(MAX_ATTACHMENT_BYTES + 1024, 1),
+    })
+    assert.equal(attTooBig.status, 400)
+
+    const attList = await httpRequest({
+      port,
+      reqPath: `/api/launch-attachments?accountId=${createdAcc.id}`,
+    })
+    assert.equal(attList.status, 200)
+    assert.equal(JSON.parse(attList.body).data.length, 1)
+
+    const attMedia = await httpRequest({
+      port,
+      reqPath: `/media?path=${encodeURIComponent(att.filePath)}`,
+    })
+    assert.equal(attMedia.status, 200)
+    assert.equal(attMedia.body, 'PNG_BYTES')
+
+    const promptRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/buildAccountPrompt',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accountId: createdAcc.id,
+        includeInstructions: true,
+        attachmentIds: [att.id],
+      }),
+    })
+    assert.equal(promptRes.status, 200)
+    const builtPrompt = JSON.parse(promptRes.body).data.prompt
+    assert.equal(builtPrompt.includes('Rule One'), true)
+    assert.equal(builtPrompt.includes('Rule Two'), false)
+    assert.equal(builtPrompt.includes(att.filePath), true)
+    assert.equal(builtPrompt.includes('Output/'), true)
+
+    const attDelMissing = await httpRequest({
+      port,
+      method: 'DELETE',
+      reqPath: `/api/launch-attachments/missing?accountId=${createdAcc.id}`,
+    })
+    assert.equal(attDelMissing.status, 404)
+
+    const attDel = await httpRequest({
+      port,
+      method: 'DELETE',
+      reqPath: `/api/launch-attachments/${att.id}?accountId=${createdAcc.id}`,
+    })
+    assert.equal(attDel.status, 200)
+    assert.equal(JSON.parse(attDel.body).data.deletedId, att.id)
+
+    const insDel = await httpRequest({
+      port,
+      method: 'DELETE',
+      reqPath: `/api/instructions/${ins1.id}?accountId=${createdAcc.id}`,
+    })
+    assert.equal(insDel.status, 200)
+    assert.equal(JSON.parse(insDel.body).data.deletedId, ins1.id)
+
+    const insDelMissing = await httpRequest({
+      port,
+      method: 'DELETE',
+      reqPath: `/api/instructions/${ins1.id}?accountId=${createdAcc.id}`,
+    })
+    assert.equal(insDelMissing.status, 404)
+
+    const urlRefRes = await httpRequest({
+      port,
+      method: 'POST',
+      reqPath: '/api/addReferenceUrl',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accountId: createdAcc.id,
+        url: 'https://example.com/ref',
+      }),
+    })
+    assert.equal(urlRefRes.status, 200)
+    const createdRef = JSON.parse(urlRefRes.body).data
+    assert.equal(createdRef.name, 'example.com')
+    assert.equal('processMode' in createdRef, false)
+
+    const refGuideText = fs.readFileSync(path.join(createdAcc.path, 'GUIDE.md'), 'utf8')
+    assert.equal(refGuideText.includes('(url, pending)'), true)
+    assert.equal(refGuideText.includes('entities.json'), false)
 
     const uploadRes = await httpRequest({
       port,
@@ -454,83 +787,19 @@ test('loopback HTTP server serves RPC, Range 206 media, uploads, avatars, and bl
     assert.equal(uploadRes.status, 200)
     assert.equal(JSON.parse(uploadRes.body).data.title, 'intro')
 
-    const refUploadHeader = await httpRequest({
+    const refUpload = await httpRequest({
       port,
       method: 'POST',
-      reqPath: `/api/upload?kind=reference&accountId=${createdAcc.id}&name=header-ref.mp4`,
+      reqPath: `/api/upload?kind=reference&accountId=${createdAcc.id}&name=clip-ref.mp4`,
       headers: {
         'X-Kind': 'reference',
-        'X-File-Name': encodeURIComponent('header-ref.mp4'),
-        'X-Account-Id': createdAcc.id,
-        'X-Process-Mode': 'simple',
-      },
-      body: 'REF_BYTES_1',
-    })
-    assert.equal(refUploadHeader.status, 200)
-    const uploadedHeaderRef = JSON.parse(refUploadHeader.body).data
-    assert.equal(uploadedHeaderRef.processMode, 'simple')
-
-    const refUploadQuery = await httpRequest({
-      port,
-      method: 'POST',
-      reqPath: `/api/upload?kind=reference&accountId=${createdAcc.id}&name=query-ref.mp4&processMode=simple`,
-      headers: {
-        'X-Kind': 'reference',
-        'X-File-Name': encodeURIComponent('query-ref.mp4'),
+        'X-File-Name': encodeURIComponent('clip-ref.mp4'),
         'X-Account-Id': createdAcc.id,
       },
-      body: 'REF_BYTES_2',
+      body: 'REF_BYTES',
     })
-    assert.equal(refUploadQuery.status, 200)
-    assert.equal(JSON.parse(refUploadQuery.body).data.processMode, 'simple')
-
-    const modeUpdateRes = await httpRequest({
-      port,
-      method: 'POST',
-      reqPath: '/api/updateReferenceMode',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountId: createdAcc.id, refId: uploadedHeaderRef.id, processMode: 'extract' }),
-    })
-    assert.equal(modeUpdateRes.status, 200)
-    assert.equal(JSON.parse(modeUpdateRes.body).data.processMode, 'extract')
-
-    const refGuideText = fs.readFileSync(path.join(createdAcc.path, 'GUIDE.md'), 'utf8')
-    assert.equal(refGuideText.includes('(video, extract, pending)'), true)
-    assert.equal(refGuideText.includes('(video, simple, pending)'), true)
-
-    const promptRes = await httpRequest({
-      port,
-      method: 'POST',
-      reqPath: '/api/buildReferenceAnalysisPrompt',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountId: createdAcc.id, refId: uploadedHeaderRef.id, processMode: 'simple' }),
-    })
-    assert.equal(promptRes.status, 200)
-    assert.equal(JSON.parse(promptRes.body).data.prompt.includes('Do NOT extract visual elements or modify'), true)
-
-    const urlRefRes = await httpRequest({
-      port,
-      method: 'POST',
-      reqPath: '/api/addReferenceUrl',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        accountId: createdAcc.id,
-        name: 'HttpSimple',
-        url: 'https://example.com/ref',
-        processMode: 'simple',
-      }),
-    })
-    assert.equal(urlRefRes.status, 200)
-    assert.equal(JSON.parse(urlRefRes.body).data.processMode, 'simple')
-
-    const badModeRes = await httpRequest({
-      port,
-      method: 'POST',
-      reqPath: '/api/updateReferenceMode',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountId: createdAcc.id, refId: uploadedHeaderRef.id, processMode: 'bogus' }),
-    })
-    assert.equal(badModeRes.status, 400)
+    assert.equal(refUpload.status, 200)
+    assert.equal('processMode' in JSON.parse(refUpload.body).data, false)
 
     const sampleMp4 = path.join(createdAcc.outputPath, 'sample.mp4')
     fs.writeFileSync(sampleMp4, '0123456789ABCDEF')

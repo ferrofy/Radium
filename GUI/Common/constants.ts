@@ -1,4 +1,6 @@
-import type { EntityType, NavView, ScriptStatus } from './types';
+import type { NavView, ScriptStatus } from './types';
+
+export const APP_VERSION = '1.0.0';
 
 export const ACCOUNT_ACCENTS = [
   '#4AF6A8',
@@ -22,36 +24,36 @@ export const DEFAULT_AVATARS = [
   'avatar-08.png',
 ] as const;
 
-export const NAV_ITEMS: { id: NavView; label: string }[] = [
-  { id: 'scripts', label: 'Scripts' },
-  { id: 'skills', label: 'Skills' },
-  { id: 'references', label: 'References' },
-  { id: 'style', label: 'Style' },
-  { id: 'output', label: 'Output' },
+export const NAV_ITEMS: { id: NavView; label: string; emoji: string }[] = [
+  { id: 'scripts', label: 'Scripts', emoji: '📝' },
+  { id: 'instructions', label: 'Instructions', emoji: '📌' },
+  { id: 'skills', label: 'Skills', emoji: '🧩' },
+  { id: 'references', label: 'References', emoji: '🎞️' },
+  { id: 'output', label: 'Output', emoji: '🎬' },
 ];
 
 export const VIEW_TITLES: Record<NavView, string> = {
   scripts: 'Scripts',
+  instructions: 'Instructions',
   skills: 'Skills',
   references: 'References',
-  style: 'Style',
   output: 'Output',
   settings: 'Settings',
+};
+
+export const VIEW_EMOJIS: Record<NavView, string> = {
+  scripts: '📝',
+  instructions: '📌',
+  skills: '🧩',
+  references: '🎞️',
+  output: '🎬',
+  settings: '⚙️',
 };
 
 export const SCRIPT_STATUSES: { value: ScriptStatus; label: string }[] = [
   { value: 'queued', label: 'Queued' },
   { value: 'in_progress', label: 'In Progress' },
   { value: 'done', label: 'Done' },
-];
-
-export const ENTITY_TYPES: { value: EntityType; label: string }[] = [
-  { value: 'character', label: 'Character' },
-  { value: 'sub_character', label: 'Sub-character' },
-  { value: 'creature', label: 'Creature' },
-  { value: 'object', label: 'Object' },
-  { value: 'background', label: 'Background' },
-  { value: 'visual_style', label: 'Visual Style' },
 ];
 
 export const LINK_GROUP_COLORS = [

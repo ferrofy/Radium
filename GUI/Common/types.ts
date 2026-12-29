@@ -2,11 +2,13 @@ export type ThemeMode = 'dark' | 'light';
 
 export type NavView =
   | 'scripts'
+  | 'instructions'
   | 'skills'
   | 'references'
-  | 'style'
   | 'output'
   | 'settings';
+
+export type AgentProvider = 'antigravity' | 'chatgpt';
 
 export type ScriptStatus = 'queued' | 'in_progress' | 'done';
 
@@ -14,21 +16,11 @@ export type ReferenceKind = 'video' | 'url' | 'image' | 'file';
 
 export type ReferenceAnalysisStatus = 'pending' | 'analyzed';
 
-export type ReferenceProcessMode = 'extract' | 'simple';
-
 export type SkillSource = 'builtin' | 'library' | 'account';
-
-export type EntityType =
-  | 'character'
-  | 'sub_character'
-  | 'creature'
-  | 'object'
-  | 'background'
-  | 'visual_style';
 
 export type VoiceMode = 'ai' | 'custom';
 
-export type UploadKind = 'script' | 'skill' | 'reference' | 'avatar';
+export type UploadKind = 'script' | 'skill' | 'reference' | 'avatar' | 'attachment';
 
 export interface Account {
   id: string;
@@ -47,7 +39,6 @@ export interface Account {
   outputCount: number;
   scriptCount: number;
   referenceCount: number;
-  entityCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -96,6 +87,48 @@ export interface UpdateScriptInput {
   status?: ScriptStatus;
 }
 
+export interface InstructionItem {
+  id: string;
+  title: string;
+  content: string;
+  emoji: string;
+  enabled: boolean;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateInstructionInput {
+  title: string;
+  content: string;
+  emoji?: string;
+  enabled?: boolean;
+}
+
+export interface UpdateInstructionInput {
+  title?: string;
+  content?: string;
+  emoji?: string;
+  enabled?: boolean;
+  order?: number;
+}
+
+export interface LaunchAttachment {
+  id: string;
+  fileName: string;
+  originalName: string;
+  filePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface LaunchOptions {
+  includeInstructions?: boolean;
+  attachmentIds?: string[];
+  focusScriptId?: string;
+}
+
 export interface Skill {
   id: string;
   name: string;
@@ -125,65 +158,10 @@ export interface ReferenceItem {
   mediaPath: string | null;
   refMdPath: string;
   analysisStatus: ReferenceAnalysisStatus;
-  processMode: ReferenceProcessMode;
   accepted: boolean;
   sizeBytes?: number;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface StyleEntity {
-  id: string;
-  type: EntityType;
-  name: string;
-  role?: string;
-  colors: string[];
-  height?: string;
-  face?: string;
-  outfit?: string;
-  setting?: string;
-  mood?: string;
-  lighting?: string;
-  details?: string;
-  attributes: Record<string, string>;
-  sourceRef?: string;
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CreateEntityInput {
-  type: EntityType;
-  name: string;
-  role?: string;
-  colors?: string[];
-  height?: string;
-  face?: string;
-  outfit?: string;
-  setting?: string;
-  mood?: string;
-  lighting?: string;
-  details?: string;
-  attributes?: Record<string, string>;
-  sourceRef?: string;
-  enabled?: boolean;
-}
-
-export interface UpdateEntityInput {
-  type?: EntityType;
-  name?: string;
-  role?: string;
-  colors?: string[];
-  height?: string;
-  face?: string;
-  outfit?: string;
-  setting?: string;
-  mood?: string;
-  lighting?: string;
-  details?: string;
-  attributes?: Record<string, string>;
-  sourceRef?: string;
-  enabled?: boolean;
 }
 
 export interface OutputVideo {
@@ -197,6 +175,7 @@ export interface OutputVideo {
 export interface AppSettings {
   theme: ThemeMode;
   defaultAvatars: string[];
+  defaultLauncher: AgentProvider;
 }
 
 export interface LauncherStatus {
@@ -208,7 +187,7 @@ export interface LauncherStatus {
 export interface LaunchersMap {
   antigravity: LauncherStatus;
   agy: LauncherStatus;
-  codex: LauncherStatus;
+  chatgpt: LauncherStatus;
 }
 
 export interface LaunchResult {

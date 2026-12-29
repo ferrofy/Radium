@@ -2,7 +2,6 @@ import { useId, useState, type FormEvent } from 'react';
 import {
   ExternalLink,
   FileText,
-  Film,
   FolderOpen,
   Link2,
   Play,
@@ -28,18 +27,10 @@ import { EmptyState } from '../Common/EmptyState';
 import { MarkdownRenderer } from '../Common/MarkdownRenderer';
 import { Modal } from '../Common/Modal';
 import { useToast } from '../Common/Toast';
-import type { ReferenceItem, ReferenceProcessMode } from '../Common/types';
+import type { ReferenceItem } from '../Common/types';
 import type { AccountViewProps } from '../Common/viewProps';
 import './views.css';
 import './references.css';
-
-const PROCESS_MODE_OPTIONS: ReadonlyArray<{
-  value: ReferenceProcessMode;
-  label: string;
-}> = [
-  { value: 'extract', label: 'Extract Elements' },
-  { value: 'simple', label: 'Simple Reference' },
-];
 
 function getDomain(url?: string | null): string {
   if (!url) return 'Link';
@@ -50,71 +41,46 @@ function getDomain(url?: string | null): string {
   }
 }
 
+function getLinkVisual(url?: string | null): { emoji: string; label: string; tone: string } {
+  const lower = (url || '').toLowerCase();
+  if (lower.includes('youtube.com/shorts')) return { emoji: '⚡', label: 'Shorts', tone: 'yt' };
+  if (lower.includes('youtube.com') || lower.includes('youtu.be')) return { emoji: '▶️', label: 'YouTube', tone: 'yt' };
+  if (lower.includes('instagram.com')) return { emoji: '📸', label: 'Instagram', tone: 'ig' };
+  if (lower.includes('tiktok.com')) return { emoji: '🎵', label: 'TikTok', tone: 'tt' };
+  if (lower.includes('vimeo.com')) return { emoji: '🎞️', label: 'Vimeo', tone: 'vm' };
+  if (lower.includes('x.com') || lower.includes('twitter.com')) return { emoji: '𝕏', label: 'X', tone: 'x' };
+  return { emoji: '🔗', label: 'Link', tone: 'web' };
+}
+
 function getBaseName(filePath?: string): string {
   if (!filePath) return '';
   const parts = filePath.split(/[\\/]/);
   return parts[parts.length - 1] || filePath;
 }
 
-function getProcessMode(item?: ReferenceItem | null): ReferenceProcessMode {
-  return item?.processMode === 'simple' ? 'simple' : 'extract';
-}
-
-function ReferenceModeToggle({
-  value,
-  onChange,
-  disabled = false,
-  fullWidth = false,
-  labelledBy,
-  ariaLabel,
-}: {
-  value: ReferenceProcessMode;
-  onChange: (mode: ReferenceProcessMode) => void;
-  disabled?: boolean;
-  fullWidth?: boolean;
-  labelledBy?: string;
-  ariaLabel?: string;
-}) {
-  return (
-    <div
-      className={`vw-segmented rf-mode-toggle ${fullWidth ? 'is-full' : ''}`.trim()}
-      role="group"
-      aria-labelledby={labelledBy}
-      aria-label={labelledBy ? undefined : (ariaLabel ?? 'Processing mode')}
-    >
-      {PROCESS_MODE_OPTIONS.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          className={`vw-seg-btn ${value === option.value ? 'is-active' : ''}`}
-          aria-pressed={value === option.value}
-          disabled={disabled}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
+function getKindBadge(item: ReferenceItem): string {
+  if (item.kind === 'video') return '🎬 Video';
+  if (item.kind === 'image') return '🖼️ Image';
+  if (item.kind === 'url') return `${getLinkVisual(item.sourceUrl).emoji} ${getLinkVisual(item.sourceUrl).label}`;
+  return '📄 File';
 }
 
 export function ReferencesView({
   account,
+  defaultLauncher,
   references,
   onRefreshReferences,
   onRefreshAccount,
   onOpenAntigravity,
-  onOpenCodex,
+  onOpenChatGPT,
 }: AccountViewProps) {
   const toast = useToast();
   const linkNameId = useId();
   const linkUrlId = useId();
-  const linkModeLabelId = useId();
 
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkName, setLinkName] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
-  const [linkMode, setLinkMode] = useState<ReferenceProcessMode>('extract');
   const [addingLink, setAddingLink] = useState(false);
 
   const [viewingRef, setViewingRef] = useState<{
@@ -125,9 +91,8 @@ export function ReferencesView({
   const [refDraft, setRefDraft] = useState('');
   const [savingRef, setSavingRef] = useState(false);
 
-  const [processingTarget, setProcessingTarget] = useState<ReferenceItem | null>(null);
-  const [processMode, setProcessMode] = useState<ReferenceProcessMode>('extract');
-  const [processing, setProcessing] = useState(false);
+  const [analyzingTarget, setAnalyzingTarget] = useState<ReferenceItem | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
 
   const [preview, setPreview] = useState<ReferenceItem | null>(null);
   const [deleting, setDeleting] = useState<ReferenceItem | null>(null);
@@ -144,13 +109,7 @@ export function ReferencesView({
   const openAddLink = () => {
     setLinkName('');
     setLinkUrl('');
-    setLinkMode('extract');
     setLinkOpen(true);
-  };
-
-  const openProcessModal = (item: ReferenceItem) => {
-    setProcessingTarget(item);
-    setProcessMode(getProcessMode(item));
   };
 
   const handleDropFiles = async (files: File[]) => {
@@ -183,19 +142,16 @@ export function ReferencesView({
 
   const handleAddLink = async (e: FormEvent) => {
     e.preventDefault();
-    if (!linkName.trim() || !linkUrl.trim()) {
-      toast.error('Enter name and URL');
+    const url = linkUrl.trim();
+    if (!url) {
+      toast.error('Enter a URL');
       return;
     }
+    const finalName = linkName.trim() || getDomain(url);
     setAddingLink(true);
     try {
-      await radiumApi.addReferenceUrl(
-        account.id,
-        linkName.trim(),
-        linkUrl.trim(),
-        linkMode
-      );
-      toast.success(`Added ${linkName.trim()}`);
+      await radiumApi.addReferenceUrl(account.id, finalName, url);
+      toast.success(`Added ${finalName}`);
       setLinkOpen(false);
       await refresh();
     } catch (err) {
@@ -250,29 +206,18 @@ export function ReferencesView({
     }
   };
 
-  const handleProcessReference = async (agent: AgentProvider) => {
-    if (!processingTarget) return;
-    const target = processingTarget;
-    const selectedMode = processMode;
-    const currentMode = getProcessMode(target);
-    setProcessing(true);
+  const handleAnalyzeReference = async (agent: AgentProvider) => {
+    if (!analyzingTarget) return;
+    const target = analyzingTarget;
+    setAnalyzing(true);
     try {
-      if (selectedMode !== currentMode) {
-        const updated = await radiumApi.updateReferenceMode(
-          account.id,
-          target.id,
-          selectedMode
-        );
-        setProcessingTarget(updated);
-      }
       const { prompt } = await radiumApi.buildReferenceAnalysisPrompt(
         account.id,
-        target.id,
-        selectedMode
+        target.id
       );
-      setProcessingTarget(null);
-      if (agent === 'codex') {
-        await onOpenCodex(prompt);
+      setAnalyzingTarget(null);
+      if (agent === 'chatgpt') {
+        await onOpenChatGPT(prompt);
       } else {
         await onOpenAntigravity(prompt);
       }
@@ -280,7 +225,7 @@ export function ReferencesView({
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
-      setProcessing(false);
+      setAnalyzing(false);
     }
   };
 
@@ -291,7 +236,7 @@ export function ReferencesView({
       await radiumApi.deleteReference(account.id, deleting.id);
       if (viewingRef?.reference.id === deleting.id) setViewingRef(null);
       if (preview?.id === deleting.id) setPreview(null);
-      if (processingTarget?.id === deleting.id) setProcessingTarget(null);
+      if (analyzingTarget?.id === deleting.id) setAnalyzingTarget(null);
       setDeleting(null);
       toast.success('Reference deleted');
       await refresh();
@@ -311,7 +256,7 @@ export function ReferencesView({
         <div className="vw-toolbar">
           <div className="vw-pills">
             <span className="rd-chip tabular">
-              {references.length} {references.length === 1 ? 'reference' : 'references'}
+              🎬 {references.length} {references.length === 1 ? 'reference' : 'references'}
             </span>
           </div>
           <div className="vw-actions">
@@ -337,15 +282,15 @@ export function ReferencesView({
         <div className="vw-drop-bar">
           <div className="vw-drop-bar-left">
             <UploadCloud size={15} aria-hidden="true" style={{ color: 'var(--accent)', flexShrink: 0 }} />
-            <span>Drop videos or add a link</span>
+            <span>Drop a video or add a link to create its *_Ref.md breakdown.</span>
           </div>
         </div>
 
         {references.length === 0 ? (
           <EmptyState
-            icon={<Film size={20} />}
+            icon={<span className="rf-empty-emoji" aria-hidden="true">🎞️</span>}
             title="No references yet"
-            description="Drop a video or add a YouTube / Instagram link."
+            description="Add a video or link for full editing, pacing, audio, and style notes."
             actions={
               <button
                 type="button"
@@ -360,7 +305,7 @@ export function ReferencesView({
         ) : (
           <div className="rf-grid stagger-grid">
             {references.map((item) => {
-              const itemMode = getProcessMode(item);
+              const linkVisual = item.kind === 'url' ? getLinkVisual(item.sourceUrl) : null;
               return (
                 <article key={item.id} className="rf-card lift-card">
                   <button
@@ -383,16 +328,18 @@ export function ReferencesView({
                       </>
                     ) : item.kind === 'image' && item.mediaPath ? (
                       <img src={getMediaUrl(item.mediaPath)} alt={item.name} loading="lazy" />
-                    ) : item.kind === 'url' ? (
-                      <div className="rf-link-tile">
-                        <Link2 size={24} aria-hidden="true" />
+                    ) : item.kind === 'url' && linkVisual ? (
+                      <div className={`rf-link-tile tone-${linkVisual.tone}`}>
+                        <span className="rf-link-emoji" aria-hidden="true">
+                          {linkVisual.emoji}
+                        </span>
                         <span className="rf-link-domain vw-truncate">
                           {getDomain(item.sourceUrl)}
                         </span>
                       </div>
                     ) : (
                       <div className="rf-file-tile">
-                        <FileText size={24} aria-hidden="true" />
+                        <span className="rf-file-emoji" aria-hidden="true">📄</span>
                         {item.sizeBytes ? (
                           <span className="rd-chip tabular">
                             {formatBytes(item.sizeBytes)}
@@ -404,30 +351,27 @@ export function ReferencesView({
                     <span
                       className={`rf-status-badge ${item.analysisStatus === 'analyzed' ? 'is-analyzed' : ''}`}
                     >
-                      {item.analysisStatus === 'analyzed' ? 'Analyzed' : 'Pending Analysis'}
+                      {item.analysisStatus === 'analyzed' ? '✅ Analyzed' : '⏳ Pending'}
+                    </span>
+
+                    <span className="rf-kind-badge">
+                      {getKindBadge(item)}
                     </span>
                   </button>
 
                   <div className="rf-body">
                     <div className="rf-head">
                       <h3 className="rf-name vw-truncate">{item.name}</h3>
-                      <span className="rf-active-dot">
-                        <span className="rd-dot" style={{ backgroundColor: 'var(--accent)', width: 6, height: 6 }} />
-                        Active
-                      </span>
                     </div>
 
-                    <div className="rf-meta-row">
-                      <span className="rf-md-pill vw-truncate">
-                        <FileText size={11} aria-hidden="true" />
-                        {getBaseName(item.refMdPath)}
-                      </span>
-                      <span
-                        className={`rf-mode-pill ${itemMode === 'simple' ? 'is-simple' : 'is-extract'}`}
-                      >
-                        {itemMode === 'simple' ? 'Simple' : 'Elements'}
-                      </span>
-                    </div>
+                    <button
+                      type="button"
+                      className="rf-md-pill vw-truncate"
+                      onClick={() => void handleViewRefMd(item)}
+                    >
+                      <FileText size={11} aria-hidden="true" />
+                      <span className="vw-truncate">{getBaseName(item.refMdPath)}</span>
+                    </button>
 
                     <div className="rf-actions">
                       <div className="rf-actions-left">
@@ -442,13 +386,13 @@ export function ReferencesView({
                         <button
                           type="button"
                           className="rd-btn rd-btn-sm rd-btn-primary"
-                          onClick={() => openProcessModal(item)}
+                          onClick={() => setAnalyzingTarget(item)}
                         >
                           <Sparkles size={12} aria-hidden="true" />
-                          Process
+                          Analyze
                         </button>
                       </div>
-                      <div style={{ display: 'flex', gap: 2 }}>
+                      <div className="rf-actions-right">
                         <button
                           type="button"
                           className="rd-icon-btn rd-icon-btn-sm"
@@ -499,7 +443,7 @@ export function ReferencesView({
                 type="submit"
                 form="add-ref-link-form"
                 className="rd-btn rd-btn-primary"
-                disabled={addingLink || !linkName.trim() || !linkUrl.trim()}
+                disabled={addingLink || !linkUrl.trim()}
               >
                 {addingLink ? 'Adding...' : 'Add Link'}
               </button>
@@ -513,7 +457,7 @@ export function ReferencesView({
                 id={linkNameId}
                 name="name"
                 className="rd-input"
-                placeholder="Vid_1"
+                placeholder="Optional label"
                 value={linkName}
                 onChange={(e) => setLinkName(e.target.value)}
                 autoFocus
@@ -532,16 +476,6 @@ export function ReferencesView({
                 spellCheck={false}
                 value={linkUrl}
                 onChange={(e) => setLinkUrl(e.target.value)}
-              />
-            </div>
-            <div className="rd-field">
-              <span id={linkModeLabelId} className="rd-label">Mode</span>
-              <ReferenceModeToggle
-                value={linkMode}
-                onChange={setLinkMode}
-                disabled={addingLink}
-                fullWidth
-                labelledBy={linkModeLabelId}
               />
             </div>
           </form>
@@ -577,10 +511,10 @@ export function ReferencesView({
                   <button
                     type="button"
                     className="rd-btn rd-btn-primary"
-                    onClick={() => openProcessModal(activeViewingRef)}
+                    onClick={() => setAnalyzingTarget(activeViewingRef)}
                   >
                     <Sparkles size={13} aria-hidden="true" />
-                    Process
+                    Analyze
                   </button>
                 )}
               </>
@@ -650,11 +584,11 @@ export function ReferencesView({
                   onClick={() => {
                     const target = preview;
                     setPreview(null);
-                    openProcessModal(target);
+                    setAnalyzingTarget(target);
                   }}
                 >
                   <Sparkles size={14} aria-hidden="true" />
-                  Process
+                  Analyze
                 </button>
               </>
             )
@@ -677,28 +611,22 @@ export function ReferencesView({
         </Modal>
 
         <AgentLaunchModal
-          open={Boolean(processingTarget)}
+          open={Boolean(analyzingTarget)}
           onClose={() => {
-            if (!processing) setProcessingTarget(null);
+            if (!analyzing) setAnalyzingTarget(null);
           }}
-          title="Process Reference"
-          busy={processing}
-          topSlot={
-            <ReferenceModeToggle
-              value={processMode}
-              onChange={setProcessMode}
-              disabled={processing}
-              fullWidth
-              ariaLabel="Reference processing mode"
-            />
-          }
-          onSelect={(agent) => void handleProcessReference(agent)}
+          title="Analyze Reference"
+          busy={analyzing}
+          accountId={account.id}
+          defaultAgent={defaultLauncher}
+          showAttachments={false}
+          onSelect={(agent) => void handleAnalyzeReference(agent)}
         />
 
         <ConfirmDialog
           open={Boolean(deleting)}
           title={deleting ? `Delete "${deleting.name}"?` : 'Delete reference?'}
-          description="Removes this reference, its _Ref.md file, and any copied media."
+          description="Removes this reference, its _Ref.md breakdown, and copied media."
           confirmLabel="Delete"
           danger
           busy={delBusy}

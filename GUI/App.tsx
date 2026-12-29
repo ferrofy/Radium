@@ -1,41 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getErrorMessage, radiumApi } from './Common/api';
-import { DEFAULT_AVATARS } from './Common/constants';
+import { APP_VERSION, DEFAULT_AVATARS } from './Common/constants';
 import { Logo } from './Common/Logo';
 import { ToastProvider, useToast } from './Common/Toast';
 import type {
   Account,
+  AgentProvider,
+  InstructionItem,
+  LaunchOptions,
   LaunchersMap,
   NavView,
   OutputVideo,
   ReferenceItem,
   ScriptItem,
   Skill,
-  StyleEntity,
   ThemeMode,
 } from './Common/types';
 import type { AccountViewProps } from './Common/viewProps';
 import { Header } from './Header/Header';
 import { Sidebar } from './Sidebar/Sidebar';
+import { InstructionsView } from './Views/InstructionsView';
 import { LoginView } from './Views/LoginView';
 import { OutputView } from './Views/OutputView';
 import { ReferencesView } from './Views/ReferencesView';
 import { ScriptsView } from './Views/ScriptsView';
 import { SettingsView } from './Views/SettingsView';
 import { SkillsView } from './Views/SkillsView';
-import { StyleView } from './Views/StyleView';
 
 const EMPTY_LAUNCHERS: LaunchersMap = {
   antigravity: { available: false, path: null, label: 'Antigravity' },
   agy: { available: false, path: null, label: 'Antigravity CLI' },
-  codex: { available: false, path: null, label: 'Codex' },
+  chatgpt: { available: true, path: 'https://chatgpt.com/', label: 'ChatGPT' },
 };
 
 const NAV_KEYS: NavView[] = [
   'scripts',
+  'instructions',
   'skills',
   'references',
-  'style',
   'output',
 ];
 
@@ -70,6 +72,7 @@ function RadiumShell() {
   const [loading, setLoading] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [defaultLauncher, setDefaultLauncher] = useState<AgentProvider>('antigravity');
   const [defaultAvatars, setDefaultAvatars] = useState<string[]>([...DEFAULT_AVATARS]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [launchers, setLaunchers] = useState<LaunchersMap>(EMPTY_LAUNCHERS);
@@ -78,9 +81,9 @@ function RadiumShell() {
   const [activeView, setActiveView] = useState<NavView>('scripts');
 
   const [scripts, setScripts] = useState<ScriptItem[]>([]);
+  const [instructions, setInstructions] = useState<InstructionItem[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [references, setReferences] = useState<ReferenceItem[]>([]);
-  const [entities, setEntities] = useState<StyleEntity[]>([]);
   const [outputs, setOutputs] = useState<OutputVideo[]>([]);
 
   useEffect(() => {
@@ -115,6 +118,9 @@ function RadiumShell() {
           ? state.settings.defaultAvatars
           : [...DEFAULT_AVATARS]
       );
+      setDefaultLauncher(
+        state.settings.defaultLauncher === 'chatgpt' ? 'chatgpt' : 'antigravity'
+      );
       const nextTheme: ThemeMode =
         state.settings.theme === 'light' ? 'light' : 'dark';
       setTheme(nextTheme);
@@ -131,18 +137,18 @@ function RadiumShell() {
   }, [bootstrap]);
 
   const loadAccountData = useCallback(async (accountId: string) => {
-    const [nextScripts, nextSkills, nextRefs, nextEntities, nextOutputs] =
+    const [nextScripts, nextInstructions, nextSkills, nextRefs, nextOutputs] =
       await Promise.all([
         radiumApi.listScripts(accountId),
+        radiumApi.listInstructions(accountId),
         radiumApi.listSkills(accountId),
         radiumApi.listReferences(accountId),
-        radiumApi.listEntities(accountId),
         radiumApi.scanOutputs(accountId),
       ]);
     setScripts(nextScripts);
+    setInstructions(nextInstructions);
     setSkills(nextSkills);
     setReferences(nextRefs);
-    setEntities(nextEntities);
     setOutputs(nextOutputs);
   }, []);
 
@@ -161,6 +167,12 @@ function RadiumShell() {
     void refreshAccount();
   }, [activeAccount, refreshAccount]);
 
+  const refreshInstructions = useCallback(async () => {
+    if (!activeAccount) return;
+    const list = await radiumApi.listInstructions(activeAccount.id);
+    setInstructions(list);
+  }, [activeAccount]);
+
   const refreshSkills = useCallback(async () => {
     if (!activeAccount) return;
     const list = await radiumApi.listSkills(activeAccount.id);
@@ -172,13 +184,6 @@ function RadiumShell() {
     if (!activeAccount) return;
     const list = await radiumApi.listReferences(activeAccount.id);
     setReferences(list);
-    void refreshAccount();
-  }, [activeAccount, refreshAccount]);
-
-  const refreshEntities = useCallback(async () => {
-    if (!activeAccount) return;
-    const list = await radiumApi.listEntities(activeAccount.id);
-    setEntities(list);
     void refreshAccount();
   }, [activeAccount, refreshAccount]);
 
@@ -217,9 +222,9 @@ function RadiumShell() {
     runWithViewTransition(() => {
       setActiveAccount(null);
       setScripts([]);
+      setInstructions([]);
       setSkills([]);
       setReferences([]);
-      setEntities([]);
       setOutputs([]);
       setActiveView('scripts');
     });
@@ -240,9 +245,9 @@ function RadiumShell() {
     setActiveAccount((prev) => {
       if (prev?.id !== deletedId) return prev;
       setScripts([]);
+      setInstructions([]);
       setSkills([]);
       setReferences([]);
-      setEntities([]);
       setOutputs([]);
       setActiveView('scripts');
       return null;
@@ -258,10 +263,27 @@ function RadiumShell() {
     });
   }, []);
 
-  const handleOpenAntigravity = useCallback(
-    async (prompt?: string) => {
+  const handleChangeDefaultLauncher = useCallback(
+    async (launcher: AgentProvider) => {
+      setDefaultLauncher(launcher);
       try {
-        const result = await radiumApi.openAntigravity(activeAccount?.id, prompt);
+        await radiumApi.saveDefaultLauncher(launcher);
+        toast.success(`Default set to ${launcher === 'chatgpt' ? 'ChatGPT' : 'Antigravity'}`);
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+      }
+    },
+    [toast]
+  );
+
+  const handleOpenAntigravity = useCallback(
+    async (prompt?: string, options?: LaunchOptions) => {
+      try {
+        const result = await radiumApi.openAntigravity(
+          activeAccount?.id,
+          prompt,
+          options
+        );
         toast.success(
           result.promptCopied
             ? 'Opened Antigravity — prompt copied'
@@ -274,12 +296,16 @@ function RadiumShell() {
     [activeAccount?.id, toast]
   );
 
-  const handleOpenCodex = useCallback(
-    async (prompt?: string) => {
+  const handleOpenChatGPT = useCallback(
+    async (prompt?: string, options?: LaunchOptions) => {
       try {
-        const result = await radiumApi.openCodex(activeAccount?.id, prompt);
+        const result = await radiumApi.openChatGPT(
+          activeAccount?.id,
+          prompt,
+          options
+        );
         toast.success(
-          result.promptCopied ? 'Opened Codex — prompt copied' : 'Opened Codex'
+          result.promptCopied ? 'Opened ChatGPT — prompt copied' : 'Opened ChatGPT'
         );
       } catch (err) {
         toast.error(getErrorMessage(err));
@@ -314,6 +340,7 @@ function RadiumShell() {
       <div className="rd-boot">
         <Logo size={42} />
         <p className="rd-boot-title">Radium</p>
+        <span className="rd-boot-version">v{APP_VERSION}</span>
       </div>
     );
   }
@@ -356,23 +383,26 @@ function RadiumShell() {
     account: activeAccount,
     theme,
     launchers,
+    defaultLauncher,
     scripts,
+    instructions,
     skills,
     references,
-    entities,
     outputs,
     onRefreshAccount: refreshAccount,
     onRefreshScripts: refreshScripts,
+    onRefreshInstructions: refreshInstructions,
     onRefreshSkills: refreshSkills,
     onRefreshReferences: refreshReferences,
-    onRefreshEntities: refreshEntities,
     onRefreshOutputs: refreshOutputs,
     onAccountUpdated: handleAccountUpdated,
     onAccountDeleted: handleAccountDeleted,
     onAccountCreated: handleAccountCreated,
     onToggleTheme: handleToggleTheme,
+    onChangeDefaultLauncher: handleChangeDefaultLauncher,
+    onNavigate: navigate,
     onOpenAntigravity: handleOpenAntigravity,
-    onOpenCodex: handleOpenCodex,
+    onOpenChatGPT: handleOpenChatGPT,
   };
 
   return (
@@ -381,6 +411,7 @@ function RadiumShell() {
         activeView={activeView}
         account={activeAccount}
         scriptCount={scripts.length}
+        instructionCount={instructions.length}
         outputCount={outputs.length}
         onNavigate={navigate}
         onLogout={handleLogout}
@@ -395,9 +426,9 @@ function RadiumShell() {
             className="rd-main-inner view-enter"
           >
             {activeView === 'scripts' && <ScriptsView {...viewProps} />}
+            {activeView === 'instructions' && <InstructionsView {...viewProps} />}
             {activeView === 'skills' && <SkillsView {...viewProps} />}
             {activeView === 'references' && <ReferencesView {...viewProps} />}
-            {activeView === 'style' && <StyleView {...viewProps} />}
             {activeView === 'output' && <OutputView {...viewProps} />}
             {activeView === 'settings' && <SettingsView {...viewProps} />}
           </div>

@@ -1,33 +1,29 @@
 import type {
   Account,
+  AgentProvider,
   AppSettings,
   BootstrapState,
   CreateAccountInput,
-  CreateEntityInput,
+  CreateInstructionInput,
   CreateScriptInput,
   CreateSkillInput,
+  InstructionItem,
+  LaunchAttachment,
+  LaunchOptions,
   LaunchResult,
   LaunchersMap,
   OutputVideo,
   ReferenceItem,
-  ReferenceProcessMode,
   ScriptItem,
   Skill,
-  StyleEntity,
   ThemeMode,
   UpdateAccountInput,
-  UpdateEntityInput,
+  UpdateInstructionInput,
   UpdateScriptInput,
   UploadKind,
 } from './types';
 
-async function callApi<T>(method: string, payload?: unknown): Promise<T> {
-  const response = await fetch(`/api/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload ?? {}),
-  });
-
+async function parseApiResponse<T>(response: Response, fallback: string): Promise<T> {
   let body: { data?: T; error?: string } | null = null;
   try {
     body = (await response.json()) as { data?: T; error?: string };
@@ -36,10 +32,24 @@ async function callApi<T>(method: string, payload?: unknown): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(body?.error || `Request failed (${response.status})`);
+    throw new Error(body?.error || `${fallback} (${response.status})`);
   }
 
-  return (body?.data as T);
+  return body?.data as T;
+}
+
+async function callApi<T>(method: string, payload?: unknown): Promise<T> {
+  const response = await fetch(`/api/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {}),
+  });
+  return parseApiResponse<T>(response, 'Request failed');
+}
+
+async function callRest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  return parseApiResponse<T>(response, 'Request failed');
 }
 
 async function uploadRaw<T>(
@@ -79,25 +89,15 @@ async function uploadRaw<T>(
     headers,
     body: file,
   });
-
-  let body: { data?: T; error?: string } | null = null;
-  try {
-    body = (await response.json()) as { data?: T; error?: string };
-  } catch {
-    body = null;
-  }
-
-  if (!response.ok) {
-    throw new Error(body?.error || `Upload failed (${response.status})`);
-  }
-
-  return (body?.data as T);
+  return parseApiResponse<T>(response, 'Upload failed');
 }
 
 export const radiumApi = {
   getBootstrap: (): Promise<BootstrapState> => callApi<BootstrapState>('getBootstrap'),
   saveTheme: (theme: ThemeMode): Promise<AppSettings> =>
     callApi<AppSettings>('saveTheme', { theme }),
+  saveDefaultLauncher: (launcher: AgentProvider): Promise<AppSettings> =>
+    callApi<AppSettings>('saveDefaultLauncher', { launcher }),
 
   listAccounts: (): Promise<Account[]> => callApi<Account[]>('listAccounts'),
   createAccount: (input: CreateAccountInput): Promise<Account> =>
@@ -168,6 +168,50 @@ export const radiumApi = {
   ): Promise<{ deletedId: string }> =>
     callApi<{ deletedId: string }>('deleteScript', { accountId, scriptId }),
 
+  listInstructions: (accountId: string): Promise<InstructionItem[]> =>
+    callRest<InstructionItem[]>(
+      `/api/instructions?accountId=${encodeURIComponent(accountId)}`
+    ),
+  createInstruction: (
+    accountId: string,
+    input: CreateInstructionInput
+  ): Promise<InstructionItem> =>
+    callRest<InstructionItem>('/api/instructions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId, ...input }),
+    }),
+  reorderInstructions: (
+    accountId: string,
+    orderedIds: string[]
+  ): Promise<InstructionItem[]> =>
+    callRest<InstructionItem[]>('/api/instructions/reorder', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId, orderedIds }),
+    }),
+  updateInstruction: (
+    accountId: string,
+    instructionId: string,
+    patch: UpdateInstructionInput
+  ): Promise<InstructionItem> =>
+    callRest<InstructionItem>(
+      `/api/instructions/${encodeURIComponent(instructionId)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId, ...patch }),
+      }
+    ),
+  deleteInstruction: (
+    accountId: string,
+    instructionId: string
+  ): Promise<{ deletedId: string }> =>
+    callRest<{ deletedId: string }>(
+      `/api/instructions/${encodeURIComponent(instructionId)}?accountId=${encodeURIComponent(accountId)}`,
+      { method: 'DELETE' }
+    ),
+
   listSkills: (accountId: string): Promise<Skill[]> =>
     callApi<Skill[]>('listSkills', { accountId }),
   readSkill: (
@@ -222,37 +266,13 @@ export const radiumApi = {
   addReferenceUrl: (
     accountId: string,
     name: string,
-    url: string,
-    processMode?: ReferenceProcessMode
+    url: string
   ): Promise<ReferenceItem> =>
-    callApi<ReferenceItem>(
-      'addReferenceUrl',
-      processMode ? { accountId, name, url, processMode } : { accountId, name, url }
-    ),
+    callApi<ReferenceItem>('addReferenceUrl', { accountId, name, url }),
   pickAndAddReferenceVideos: (accountId: string): Promise<ReferenceItem[]> =>
     callApi<ReferenceItem[]>('pickAndAddReferenceVideos', { accountId }),
-  uploadReference: (
-    accountId: string,
-    file: File,
-    processMode?: ReferenceProcessMode
-  ): Promise<ReferenceItem> =>
-    uploadRaw<ReferenceItem>(
-      'reference',
-      file,
-      accountId,
-      processMode ? { processMode } : undefined,
-      processMode ? { 'X-Process-Mode': processMode } : undefined
-    ),
-  updateReferenceMode: (
-    accountId: string,
-    refId: string,
-    processMode: ReferenceProcessMode
-  ): Promise<ReferenceItem> =>
-    callApi<ReferenceItem>('updateReferenceMode', {
-      accountId,
-      refId,
-      processMode,
-    }),
+  uploadReference: (accountId: string, file: File): Promise<ReferenceItem> =>
+    uploadRaw<ReferenceItem>('reference', file, accountId),
   deleteReference: (
     accountId: string,
     refId: string
@@ -260,44 +280,60 @@ export const radiumApi = {
     callApi<{ deletedId: string }>('deleteReference', { accountId, refId }),
   buildReferenceAnalysisPrompt: (
     accountId: string,
-    refId: string,
-    processMode?: ReferenceProcessMode
+    refId: string
   ): Promise<{ prompt: string }> =>
-    callApi<{ prompt: string }>(
-      'buildReferenceAnalysisPrompt',
-      processMode ? { accountId, refId, processMode } : { accountId, refId }
+    callApi<{ prompt: string }>('buildReferenceAnalysisPrompt', {
+      accountId,
+      refId,
+    }),
+
+  listLaunchAttachments: (accountId: string): Promise<LaunchAttachment[]> =>
+    callRest<LaunchAttachment[]>(
+      `/api/launch-attachments?accountId=${encodeURIComponent(accountId)}`
+    ),
+  uploadLaunchAttachment: (
+    accountId: string,
+    file: File
+  ): Promise<LaunchAttachment> =>
+    uploadRaw<LaunchAttachment>('attachment', file, accountId),
+  deleteLaunchAttachment: (
+    accountId: string,
+    attachmentId: string
+  ): Promise<{ deletedId: string }> =>
+    callRest<{ deletedId: string }>(
+      `/api/launch-attachments/${encodeURIComponent(attachmentId)}?accountId=${encodeURIComponent(accountId)}`,
+      { method: 'DELETE' }
     ),
 
-  listEntities: (accountId: string): Promise<StyleEntity[]> =>
-    callApi<StyleEntity[]>('listEntities', { accountId }),
-  createEntity: (
-    accountId: string,
-    input: CreateEntityInput
-  ): Promise<StyleEntity> =>
-    callApi<StyleEntity>('createEntity', { accountId, ...input }),
-  updateEntity: (
-    accountId: string,
-    entityId: string,
-    patch: UpdateEntityInput
-  ): Promise<StyleEntity> =>
-    callApi<StyleEntity>('updateEntity', { accountId, entityId, ...patch }),
-  deleteEntity: (
-    accountId: string,
-    entityId: string
-  ): Promise<{ deletedId: string }> =>
-    callApi<{ deletedId: string }>('deleteEntity', { accountId, entityId }),
-
-  openAntigravity: (accountId?: string, prompt?: string): Promise<LaunchResult> =>
-    callApi<LaunchResult>('openAntigravity', { accountId, prompt }),
-  openCodex: (accountId?: string, prompt?: string): Promise<LaunchResult> =>
-    callApi<LaunchResult>('openCodex', { accountId, prompt }),
+  openAntigravity: (
+    accountId?: string,
+    prompt?: string,
+    options?: LaunchOptions
+  ): Promise<LaunchResult> =>
+    callApi<LaunchResult>('openAntigravity', {
+      accountId,
+      prompt,
+      ...(options ?? {}),
+    }),
+  openChatGPT: (
+    accountId?: string,
+    prompt?: string,
+    options?: LaunchOptions
+  ): Promise<LaunchResult> =>
+    callApi<LaunchResult>('openChatGPT', {
+      accountId,
+      prompt,
+      ...(options ?? {}),
+    }),
   buildAccountPrompt: (
     accountId: string,
-    focusScriptId?: string
+    focusScriptId?: string,
+    options?: LaunchOptions
   ): Promise<{ prompt: string }> =>
     callApi<{ prompt: string }>('buildAccountPrompt', {
       accountId,
       focusScriptId,
+      ...(options ?? {}),
     }),
 
   scanOutputs: (accountId: string): Promise<OutputVideo[]> =>
